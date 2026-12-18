@@ -32,6 +32,8 @@ pub enum Kind {
     LiveVoiceAuth,
     /// Profile workers did not stop.
     ProfileWorkers,
+    /// Plugin manifest has an unknown field the loader ignores.
+    PluginManifestField,
 }
 
 /// A detected known error with its remedy.
@@ -111,6 +113,12 @@ pub const CATALOG: &[(&str, &str, &str, &str)] = &[
         "Profile workers did not stop; ownership retained",
         "manual",
         "Restart the gateway (`hermes gateway restart`) and check the profile's stuck workers before serving it again.",
+    ),
+    (
+        "plugin-manifest-field",
+        "Plugin manifest has an unknown field the loader ignores",
+        "auto",
+        "Comment out the unknown field block in the plugin's plugin.yaml (backup kept); the loader already ignores it and dashboard/manifest.json still carries it.",
     ),
 ];
 
@@ -248,6 +256,42 @@ fn extract_provider(text: &str) -> String {
     "the provider".to_string()
 }
 
+fn extract_manifest_issue(text: &str) -> Option<(String, Vec<String>)> {
+    let lower = text.to_lowercase();
+    let pos = lower.find("unknown manifest field")?;
+    let before = &text[..pos];
+    let lower_before = before.to_lowercase();
+    let ppos = lower_before.rfind("plugin ")?;
+    let plugin = before[ppos + 7..]
+        .trim()
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+        .to_string();
+    if plugin.is_empty() || plugin.len() > 80 {
+        return None;
+    }
+    let after = &text[pos..];
+    let rest = after.split_once("ignored:").map(|(_, r)| r).unwrap_or("");
+    let fields_part = rest.split(" (").next().unwrap_or(rest);
+    let fields: Vec<String> = fields_part
+        .split(',')
+        .map(|f| {
+            f.trim()
+                .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+                .to_string()
+        })
+        .filter(|f| !f.is_empty() && f.len() <= 40)
+        .collect();
+    if fields.is_empty() {
+        None
+    } else {
+        Some((plugin, fields))
+    }
+}
+
 /// Detect a known error and build its remedy.
 pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
     let l = lower(entry);
@@ -351,6 +395,22 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             remedy,
             kind: Kind::UnknownConfigKey,
         });
+    }
+    if l.contains("unknown manifest field") {
+        if let Some((plugin, fields)) =
+            extract_manifest_issue(&entry.detail).or_else(|| extract_manifest_issue(&entry.title))
+        {
+            let list = fields.join(", ");
+            return Some(FastPath {
+                id: "plugin-manifest-field",
+                name: "Plugin manifest has an unknown field the loader ignores",
+                automatic: true,
+                remedy: format!(
+                    "Comment out the '{list}' block in ~/.hermes/plugins/{plugin}/plugin.yaml (backup kept); the loader already ignores it and dashboard/manifest.json still carries it."
+                ),
+                kind: Kind::PluginManifestField,
+            });
+        }
     }
     let auth = l.contains(" 401")
         || l.contains("401 ")
@@ -601,6 +661,112 @@ fn apply_plugin_import(roots: &Roots, plugin: &str) -> ApplyOutcome {
     outcome
 }
 
+fn comment_yaml_block(text: &str, field: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_block = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let indented = line.len() != trimmed.len();
+        if !in_block {
+            if !indented && trimmed.starts_with(&format!("{field}:")) {
+                out.push(format!("# errfix: {line}"));
+                in_block = true;
+            } else {
+                out.push(line.to_string());
+            }
+        } else if trimmed.is_empty() || indented {
+            out.push(format!("# errfix: {line}"));
+        } else {
+            in_block = false;
+            if trimmed.starts_with(&format!("{field}:")) {
+                out.push(format!("# errfix: {line}"));
+                in_block = true;
+            } else {
+                out.push(line.to_string());
+            }
+        }
+    }
+    let mut joined = out.join("\n");
+    if text.ends_with('\n') {
+        joined.push('\n');
+    }
+    joined
+}
+
+fn has_yaml_field(text: &str, field: &str) -> bool {
+    text.lines().any(|line| {
+        let trimmed = line.trim_start();
+        !trimmed.starts_with('#')
+            && line.len() == trimmed.len()
+            && trimmed.starts_with(&format!("{field}:"))
+    })
+}
+
+fn apply_plugin_manifest(roots: &Roots, plugin: &str, fields: &[String]) -> ApplyOutcome {
+    let dir = roots.hermes_dir().join("plugins").join(plugin);
+    let yaml_path = dir.join("plugin.yaml");
+    let manifest_path = dir.join("dashboard").join("manifest.json");
+    let Ok(original) = fs::read_to_string(&yaml_path) else {
+        return failed(format!("plugin-manifest-field: cannot read {}", yaml_path.display()));
+    };
+    let manifest: serde_json::Value = fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let safe = fields.iter().all(|f| manifest.get(f).is_some());
+    if !safe {
+        return manual(
+            "Plugin manifest has an unknown field the loader ignores",
+            &format!(
+                "Field(s) {} of plugin '{plugin}' are not in dashboard/manifest.json; remove them from {} by hand after checking they are unused.",
+                fields.join(", "),
+                roots.tilde(&yaml_path)
+            ),
+        );
+    }
+    let mut updated = original.clone();
+    for f in fields {
+        updated = comment_yaml_block(&updated, f);
+    }
+    if updated == original {
+        return failed(format!(
+            "plugin-manifest-field: no matching field block in {}",
+            yaml_path.display()
+        ));
+    }
+    let backup_name = format!("plugin.yaml.bak-errfix-{plugin}-{}", now_compact());
+    let backup_dst = roots.backups_dir().join(backup_name);
+    if let Err(e) = write_atomic(&backup_dst, original.as_bytes(), 0o600) {
+        return failed(format!("backup {}: {e}", backup_dst.display()));
+    }
+    if let Err(e) = write_atomic(&yaml_path, updated.as_bytes(), 0o644) {
+        return failed(format!("write {}: {e}", yaml_path.display()));
+    }
+    let reread = fs::read_to_string(&yaml_path).unwrap_or_default();
+    let verified = fields.iter().all(|f| !has_yaml_field(&reread, f));
+    let files = vec![roots.tilde(&yaml_path), roots.tilde(&backup_dst)];
+    if verified {
+        machine_fix(
+            format!(
+                "plugin-manifest-field({plugin}): commented out {} in {} (verified)",
+                fields.join(", "),
+                roots.tilde(&yaml_path)
+            ),
+            files,
+            Some(true),
+        )
+    } else {
+        ApplyOutcome {
+            status: "failed".to_string(),
+            reason: format!(
+                "plugin-manifest-field({plugin}): edit applied but verification failed"
+            ),
+            files,
+            verified: Some(false),
+        }
+    }
+}
+
 /// Plan or apply the fast path for `entry`. `dry_run` never modifies anything.
 pub fn apply(entry: &ErrorEntry, roots: &Roots, dry_run: bool) -> ApplyOutcome {
     let Some(fp) = detect(entry) else {
@@ -638,6 +804,12 @@ pub fn apply(entry: &ErrorEntry, roots: &Roots, dry_run: bool) -> ApplyOutcome {
                 None => manual(fp.name, &fp.remedy),
             }
         }
+        Kind::PluginManifestField => match extract_manifest_issue(&entry.detail)
+            .or_else(|| extract_manifest_issue(&entry.title))
+        {
+            Some((p, fields)) => apply_plugin_manifest(roots, &p, &fields),
+            None => manual(fp.name, &fp.remedy),
+        },
         _ => manual(fp.name, &fp.remedy),
     }
 }
@@ -813,6 +985,56 @@ mod tests {
         assert_eq!(fp.id, "missing-token");
         assert!(fp.remedy.contains("openrouter"));
         assert!(!fp.automatic);
+    }
+
+    #[test]
+    fn plugin_manifest_field_fastpath_comments_block_only_when_manifest_keeps_it() {
+        let dir = tempdir().unwrap();
+        let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
+        let pdir = roots.hermes_dir().join("plugins").join("demo");
+        fs::create_dir_all(pdir.join("dashboard")).unwrap();
+        let yaml =
+            "name: demo\nversion: 0.1.0\nauto:\n  triggers:\n    - error\nprovides_tools: []\n";
+        fs::write(pdir.join("plugin.yaml"), yaml).unwrap();
+        fs::write(
+            pdir.join("dashboard").join("manifest.json"),
+            r#"{"name":"demo","auto":{"triggers":["error"]}}"#,
+        )
+        .unwrap();
+        let e = entry(
+            "Plugin demo: unknown manifest field(s) ignored: auto",
+            "Plugin demo: unknown manifest field(s) ignored: auto (newer manifest schema or typo; plugin still loads)",
+        );
+        let fp = detect(&e).unwrap();
+        assert_eq!(fp.id, "plugin-manifest-field");
+        assert!(fp.remedy.contains("~/.hermes/plugins/demo/plugin.yaml"));
+        let out = apply(&e, &roots, false);
+        assert_eq!(out.status, "fixed", "{out:?}");
+        assert_eq!(out.verified, Some(true));
+        let updated = fs::read_to_string(pdir.join("plugin.yaml")).unwrap();
+        assert!(updated.contains("# errfix: auto:"));
+        assert!(updated.contains("# errfix:   triggers:"));
+        assert!(updated.contains("# errfix:     - error"));
+        assert!(updated.contains("provides_tools: []"));
+        assert!(!updated.contains("\nauto:"));
+        // Manifest still carries auto (the loader/auto-router falls back to it).
+        let manifest = fs::read_to_string(pdir.join("dashboard").join("manifest.json")).unwrap();
+        assert!(manifest.contains("\"auto\""));
+        // A manifest without that field makes the remedy manual instead of editing.
+        let pdir2 = roots.hermes_dir().join("plugins").join("other");
+        fs::create_dir_all(pdir2.join("dashboard")).unwrap();
+        fs::write(pdir2.join("plugin.yaml"), "name: other\nauto:\n  triggers:\n    - x\n").unwrap();
+        fs::write(pdir2.join("dashboard").join("manifest.json"), r#"{"name":"other"}"#).unwrap();
+        let e2 = entry(
+            "Plugin other: unknown manifest field(s) ignored: auto",
+            "Plugin other: unknown manifest field(s) ignored: auto (newer manifest schema or typo; plugin still loads)",
+        );
+        let out2 = apply(&e2, &roots, false);
+        assert_eq!(out2.status, "needs-human");
+        assert_eq!(
+            fs::read_to_string(pdir2.join("plugin.yaml")).unwrap(),
+            "name: other\nauto:\n  triggers:\n    - x\n"
+        );
     }
 
     #[test]

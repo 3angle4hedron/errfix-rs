@@ -9,8 +9,8 @@
 - Report store at `~/.local/share/errfix/reports.json` (atomic, 0600), resolve/reopen semantics.
 - `errfix report <id>`.
 - `errfix fix <id>|--all [--dry-run] [--yes]`, `errfix fix --status`.
-- Known-error fast paths: dashboard bind refusal, unknown config key, plugin import error
-  (auto edit + backup + verify); gateway port in use, provider 401/missing token, state.db
+- Known-error fast paths: dashboard bind refusal, unknown config key, plugin import error,
+  plugin manifest unknown field (auto edit + backup + verify); gateway port in use, provider 401/missing token, state.db
   replaced, live-voice auth, retained profile workers (exact manual remedy).
 - Agent work orders: redacted `SPEC.md`, `hermes -z` spawn, `RESULT.json` contract, reconcile
   with offline re-check, redaction.

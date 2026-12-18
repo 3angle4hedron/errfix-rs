@@ -9,15 +9,3 @@ kind: standalone
 requires_hermes: ">=0.21.0"
 provides_tools: []
 provides_hooks: []
-auto:
-  description: "Report errors for Hermes: scan logs, journal, plugin load failures, config issues and doctor failures; show the list, run a fast-path fix, or spawn the repair agent"
-  intent: report Hermes errors, list open errors, fix a reported error
-  always: false
-  triggers:
-    - error
-    - errors
-    - bug
-    - crash
-    - broken
-    - fix
-    - report errors

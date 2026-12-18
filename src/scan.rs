@@ -418,22 +418,33 @@ pub fn parse_journal(text: &str) -> Vec<RawError> {
     parse_level_log(&joined, "journal")
 }
 
-fn run_cmd(
+/// Wait for a child while draining its stdout/stderr pipes on threads (avoids the 64 KiB pipe
+/// deadlock when a collector prints a lot, e.g. `hermes plugins list --json`), with a timeout.
+fn wait_with_timeout(
     program: &str,
-    args: &[&str],
+    mut child: std::process::Child,
     timeout_secs: u64,
 ) -> Result<std::process::Output, String> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{program}: {e}"))?;
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = out_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = err_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
     let start = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) => {
                 if start.elapsed() > Duration::from_secs(timeout_secs) {
                     let _ = child.kill();
@@ -444,8 +455,25 @@ fn run_cmd(
             }
             Err(e) => return Err(format!("{program}: {e}")),
         }
-    }
-    child.wait_with_output().map_err(|e| format!("{program}: {e}"))
+    };
+    let stdout = out_thread.join().unwrap_or_default();
+    let stderr = err_thread.join().unwrap_or_default();
+    Ok(std::process::Output { status, stdout, stderr })
+}
+
+fn run_cmd(
+    program: &str,
+    args: &[&str],
+    timeout_secs: u64,
+) -> Result<std::process::Output, String> {
+    let child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    wait_with_timeout(program, child, timeout_secs)
 }
 
 fn collect_journal() -> Result<(Vec<RawError>, String), String> {
@@ -674,7 +702,7 @@ fn run_cmd_in(
     timeout_secs: u64,
     cwd: &Path,
 ) -> Result<std::process::Output, String> {
-    let mut child = Command::new(program)
+    let child = Command::new(program)
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -682,22 +710,7 @@ fn run_cmd_in(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("{program}: {e}"))?;
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if start.elapsed() > Duration::from_secs(timeout_secs) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("{program}: timed out after {timeout_secs}s"));
-                }
-                std::thread::sleep(Duration::from_millis(30));
-            }
-            Err(e) => return Err(format!("{program}: {e}")),
-        }
-    }
-    child.wait_with_output().map_err(|e| format!("{program}: {e}"))
+    wait_with_timeout(program, child, timeout_secs)
 }
 
 /// Parse `adb logcat -d` for fatal exceptions and Rust panics.

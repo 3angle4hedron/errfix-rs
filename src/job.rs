@@ -521,14 +521,24 @@ fn map_status(raw: &str) -> Option<&'static str> {
     }
 }
 
-/// Check the error is gone for file sources by re-scanning only that source offline.
-fn recheck(roots: &Roots, entry: &ErrorEntry) -> Option<bool> {
+/// Check the error is gone for file sources by re-scanning only that source offline. Logs keep
+/// history, so an old occurrence is fine: the fix counts only when there is no occurrence newer
+/// than the job start (`since`).
+fn recheck(roots: &Roots, entry: &ErrorEntry, since: &str) -> Option<bool> {
     if !is_file_source(&entry.source) {
         return None;
     }
     let out =
         scan::scan(roots, &ScanOptions { offline: true, sources: vec![entry.source.clone()] });
-    Some(!out.errors.iter().any(|e| e.id == entry.id || e.signature == entry.signature))
+    match out.errors.iter().find(|e| e.id == entry.id || e.signature == entry.signature) {
+        None => Some(true),
+        Some(e) => {
+            match (crate::model::parse_time(&e.last_seen), crate::model::parse_time(since)) {
+                (Some(seen), Some(start)) => Some(seen <= start),
+                _ => Some(false),
+            }
+        }
+    }
 }
 
 /// Promote finished jobs and resolve errors whose fix is verified. Returns true when changed.
@@ -564,7 +574,7 @@ pub fn reconcile(roots: &Roots, store: &mut ReportStore, jobs: &mut JobStore) ->
                 let entry = store.get(&job.error_id).cloned();
                 match entry {
                     Some(e) => {
-                        let check = recheck(roots, &e);
+                        let check = recheck(roots, &e, &job.started_at);
                         match check {
                             Some(true) => {
                                 job.status = "fixed".to_string();
@@ -861,7 +871,7 @@ mod tests {
         fs::create_dir_all(roots.logs_dir()).unwrap();
         fs::write(
             roots.gateway_log(),
-            "2026-12-18 01:00:00,000 ERROR gateway.run: stubborn crash 7\n",
+            "2099-01-01 01:00:00,000 ERROR gateway.run: stubborn crash 7\n",
         )
         .unwrap();
         let out = crate::scan::scan(&roots, &ScanOptions { offline: true, ..Default::default() });
