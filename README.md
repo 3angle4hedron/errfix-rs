@@ -5,9 +5,9 @@
 **Report errors for Hermes — scan logs, journald, plugins, config and doctor; dedupe by signature; fast-path known fixes plus an agent that diagnoses and repairs the rest.**
 
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![CI](https://img.shields.io/github/actions/workflow/status/hunterlaidlawwork/errfix-rs/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hunterlaidlawwork/errfix-rs/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/Hermes-cli-rs/errfix-rs/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Hermes-cli-rs/errfix-rs/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
-[![version](https://img.shields.io/badge/version-0.1.0-informational?style=flat-square)](https://github.com/hunterlaidlawwork/errfix-rs/releases/latest)
+[![version](https://img.shields.io/badge/version-0.1.0-informational?style=flat-square)](https://github.com/Hermes-cli-rs/errfix-rs/releases/latest)
 
 </div>
 
@@ -43,7 +43,7 @@ row **Report errors** · Rust Hermes screen **Report errors** · TUI `/errors` �
 sh install.sh
 
 # or fetch the release binary + plugin
-curl -fsSL https://raw.githubusercontent.com/hunterlaidlawwork/errfix-rs/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Hermes-cli-rs/errfix-rs/main/install.sh | sh
 ```
 
 The installer builds (or downloads) the `errfix` binary into `~/.local/bin`, installs the OG

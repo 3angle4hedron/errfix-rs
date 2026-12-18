@@ -22,7 +22,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 
 INSTALL_HOWTO = (
     "errfix is not installed. Install errfix-rs: "
-    "curl -fsSL https://raw.githubusercontent.com/hunterlaidlawwork/errfix-rs/main/install.sh | sh "
+    "curl -fsSL https://raw.githubusercontent.com/Hermes-cli-rs/errfix-rs/main/install.sh | sh "
     "(or from a clone: sh install.sh), then run `errfix scan`."
 )
 

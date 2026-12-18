@@ -12,4 +12,4 @@ Report errors for Hermes and fix them.
   contract, reconcile with offline re-check, resolved only when the error is gone.
 - OG Hermes plugin (`/errors`, dashboard page + routes, desktop page + **Report errors** sidebar
   row), Rust Hermes `Report errors` screen, TUI `/errors`.
-- Install: `curl -fsSL https://raw.githubusercontent.com/hunterlaidlawwork/errfix-rs/main/install.sh | sh`
+- Install: `curl -fsSL https://raw.githubusercontent.com/Hermes-cli-rs/errfix-rs/main/install.sh | sh`

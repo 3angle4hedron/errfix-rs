@@ -28,12 +28,16 @@ jobs:
           name="errfix-$GITHUB_REF_NAME-x86_64-linux"
           cp target/release/errfix "dist/$name"
           cd dist && sha256sum "$name" > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - name: Create the release (draft)
+      - name: Create the release (draft) or attach assets to an existing release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --draft \
-            --title "errfix-rs $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --draft \
+              --title "errfix-rs $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+          fi
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

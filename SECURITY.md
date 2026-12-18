@@ -19,4 +19,4 @@
 - **Blast radius.** Agent fixes are limited by the work order to `~/.hermes` and the relevant
   stack part; replaced files move to `~/.hermes/attic/`, not deletion. `errfix fix` requires
   `--yes` (or `--dry-run`); without it, exit 4 and no writes.
-- **Report a problem** at https://github.com/hunterlaidlawwork/errfix-rs/issues.
+- **Report a problem** at https://github.com/Hermes-cli-rs/errfix-rs/issues.
