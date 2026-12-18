@@ -1,0 +1,34 @@
+{
+  "name": "errfix",
+  "label": "Report errors",
+  "description": "Report errors for Hermes: scan gateway.log, journald, the desktop log, plugin load failures, config issues and doctor/stack-sync failures; dedupe by signature; fast-path known fixes and agent work orders that diagnose and repair the rest",
+  "icon": "Wrench",
+  "version": "0.1.0",
+  "tab": {
+    "path": "/errors"
+  },
+  "sidebar": {
+    "group": "tools",
+    "category": "diagnostics",
+    "icon": "warning",
+    "label": "Report errors",
+    "panel": "right",
+    "order": 80
+  },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py",
+  "auto": {
+    "description": "Report errors for Hermes: scan logs, journal, plugin load failures, config issues and doctor failures; show the list, fix a known error, or spawn the repair agent",
+    "intent": "report Hermes errors, list open errors, fix a reported error",
+    "always": false,
+    "triggers": [
+      "error",
+      "errors",
+      "bug",
+      "crash",
+      "broken",
+      "fix",
+      "report errors"
+    ]
+  }
+}

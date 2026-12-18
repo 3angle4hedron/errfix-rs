@@ -1,0 +1,67 @@
+---
+name: errfix
+description: Use when asked to report Hermes errors, list open errors, fix a failing config/plugin/log error, or show the Report errors list — run the errfix CLI/plugin and report real output.
+version: 1.0.0
+author: errfix-rs contributors
+license: MIT OR Apache-2.0
+metadata:
+  hermes:
+    tags: [errfix, errors, diagnostics, logs, doctor, fix, hermes]
+    related_skills: [hermes-agent, hermes-powerkit]
+---
+
+# errfix — report errors and fix them
+
+## The rule
+
+- **Measure, never guess.** Every list, id, occurrence count and fix result comes from
+  `errfix scan --json`, `errfix report <id> --json` or `errfix fix --status --json`. Never invent
+  an error id or claim a fix without the command's real output.
+- **Resolved means re-checked.** A fast path is resolved after its own verification (file
+  re-read). An agent fix is resolved only when `RESULT.json` says `fixed` and the file source
+  re-scan is clean; otherwise the job is `failed` and the error stays open.
+- **Never touch secrets.** Do not read or print `~/.hermes/.env`, `auth.json`, keys or tokens.
+  Auth/401 errors are `needs-human` with the exact command for the operator.
+- **Backups first.** Automatic fast paths edit only `~/.hermes/config.yaml`, after writing
+  `~/.local/share/errfix/backups/config.yaml.bak-errfix-<ts>`. Manual fast paths never edit.
+
+## Commands
+
+```sh
+errfix scan [--json] [--offline] [--source NAME]   # collect + dedupe into reports.json
+errfix report <id> [--json]                          # detail, fastpath remedy or agent plan
+errfix fix <id>|--all [--dry-run] [--yes]            # plan (dry-run), or apply/spawn (--yes)
+errfix fix --status [--json]                         # reconcile jobs (RESULT.json + re-check)
+errfix fastpaths [--json]                            # known-error catalog
+errfix resolve <id> --note "…"                       # mark resolved by hand
+```
+
+Forms: slash `/errors` (list), `/errors report <id>`, `/errors dry <id>`, `/errors fix <id>`,
+`/errors fix --all`, `/errors status` · CLI `hermes errfix …` · dashboard page `/errors` and
+desktop sidebar **Report errors** · routes `GET /api/plugins/errfix/errors`,
+`POST /api/plugins/errfix/fix`, `GET /api/plugins/errfix/jobs`.
+
+## Sources scanned
+
+`gateway-log` (~/.hermes/logs/gateway.log), `journal` (user unit `hermes-gateway`, last 7 days),
+`desktop-log` (~/.hermes/logs/hermes-rs-desktop.log incl. panics), `plugin` (`hermes plugins
+list --json` failures), `config` (dashboard `/api/config/issues`; skipped if unauthenticated),
+`doctor` (`hermes-powerkit doctor`), `stack-sync` (`stack-sync check`), optional `android`
+(`adb logcat` when `ERRFIX_ANDROID_LOGCAT=1`). `--offline` reads only the two log files.
+
+## Known fast paths
+
+- Auto (config edit + backup + verification): `dashboard-bind-refusal` (comment
+  `webapp.public_url`), `unknown-config-key` (comment the key), `plugin-import-error` (remove the
+  broken plugin from `plugins.enabled`).
+- Manual (exact remedy, recorded `needs-human`): `gateway-port-in-use`, `missing-token`
+  (401/auth), `state-db-replaced`, `live-voice-auth`, `profile-workers-retained`.
+
+## Agent path
+
+Anything without a fast path gets a redacted `SPEC.md` under `~/.local/share/errfix/jobs/<job>/`
+and a detached `hermes -z SPEC.md` run. The agent must diagnose, make the minimal fix under
+`~/.hermes` (or the relevant stack part), verify and quote real output, then write `RESULT.json`
+(`{"status":"fixed|needs-human|failed","reason":"…","files":[…],"verified":true}`) and print
+`ERRFIX-DONE`. Poll with `errfix fix --status`. If the job is still `running`, say so; do not
+call it fixed.

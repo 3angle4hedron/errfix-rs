@@ -1,0 +1,882 @@
+//! Collectors. Every source yields [`RawError`]s that are deduplicated by signature.
+//!
+//! File sources (`gateway-log`, `desktop-log`) always run. Command/HTTP sources (`journal`,
+//! `plugin`, `config`, `doctor`, `stack-sync`, `android`) run unless `--offline` is passed, so
+//! tests and CI only read fixtures.
+
+use crate::model::{dedupe, truncate_chars, ErrorEntry, RawError, Severity};
+use crate::paths::Roots;
+use crate::VERSION;
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::net::TcpStream;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Status of one collector in the scan output.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SourceStatus {
+    /// Source name.
+    pub name: String,
+    /// True when the source was read (even if it held no errors).
+    pub ok: bool,
+    /// Human note (`read`, `skipped: ...`, `3 entries`).
+    pub detail: String,
+    /// Entries contributed before dedupe.
+    pub entries: usize,
+}
+
+/// Scan switches.
+#[derive(Clone, Debug, Default)]
+pub struct ScanOptions {
+    /// Only file sources: no journalctl, CLI or HTTP calls.
+    pub offline: bool,
+    /// Restrict to these source names (empty = all).
+    pub sources: Vec<String>,
+}
+
+/// Scan result.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ScanOutput {
+    /// Tool name.
+    pub tool: String,
+    /// Tool version.
+    pub version: String,
+    /// Scan time (ISO 8601 UTC).
+    pub generated_at: String,
+    /// Deduplicated entries (before store merge).
+    pub errors: Vec<ErrorEntry>,
+    /// Per-source status.
+    pub sources: Vec<SourceStatus>,
+    /// Offline switch used.
+    pub offline: bool,
+}
+
+/// Current UTC time in ISO 8601.
+pub fn now_iso() -> String {
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Current UTC time in compact form for ids (`YYYYMMDDTHHMMSS`).
+pub fn now_compact() -> String {
+    chrono::Utc::now().format("%Y%m%dT%H%M%S").to_string()
+}
+
+fn want(opts: &ScanOptions, name: &str) -> bool {
+    opts.sources.is_empty() || opts.sources.iter().any(|s| s == name)
+}
+
+/// Run every collector selected by `opts`.
+pub fn scan(roots: &Roots, opts: &ScanOptions) -> ScanOutput {
+    let mut raw: Vec<RawError> = Vec::new();
+    let mut sources: Vec<SourceStatus> = Vec::new();
+    let push = |raw: Vec<RawError>,
+                sources: &mut Vec<SourceStatus>,
+                name: &str,
+                ok: bool,
+                detail: String| {
+        let n = raw.len();
+        let detail = if ok && !detail.contains("entries") {
+            format!("{detail} · {n} entries")
+        } else {
+            detail
+        };
+        sources.push(SourceStatus { name: name.to_string(), ok, detail, entries: n });
+        raw
+    };
+
+    if want(opts, "gateway-log") {
+        let path = roots.gateway_log();
+        let (entries, status) = file_source(&path, "gateway-log", parse_level_log);
+        push(entries.clone(), &mut sources, "gateway-log", status.0, status.1);
+        raw.extend(entries);
+    }
+    if want(opts, "desktop-log") {
+        let path = roots.desktop_log();
+        let (entries, status) = file_source(&path, "desktop-log", parse_desktop_log);
+        push(entries.clone(), &mut sources, "desktop-log", status.0, status.1);
+        raw.extend(entries);
+    }
+    if !opts.offline && want(opts, "journal") {
+        let entries = collect_journal();
+        match entries {
+            Ok((entries, detail)) => {
+                push(entries.clone(), &mut sources, "journal", true, detail);
+                raw.extend(entries);
+            }
+            Err(detail) => {
+                push(Vec::new(), &mut sources, "journal", false, detail);
+            }
+        }
+    }
+    if !opts.offline && want(opts, "plugin") {
+        let entries = collect_plugins();
+        match entries {
+            Ok((entries, detail)) => {
+                push(entries.clone(), &mut sources, "plugin", true, detail);
+                raw.extend(entries);
+            }
+            Err(detail) => {
+                push(Vec::new(), &mut sources, "plugin", false, detail);
+            }
+        }
+    }
+    if !opts.offline && want(opts, "config") {
+        let entries = collect_config_issues();
+        match entries {
+            Ok((entries, detail)) => {
+                push(entries.clone(), &mut sources, "config", true, detail);
+                raw.extend(entries);
+            }
+            Err(detail) => {
+                push(Vec::new(), &mut sources, "config", false, detail);
+            }
+        }
+    }
+    if !opts.offline && want(opts, "doctor") {
+        let entries = collect_doctor();
+        match entries {
+            Ok((entries, detail)) => {
+                push(entries.clone(), &mut sources, "doctor", true, detail);
+                raw.extend(entries);
+            }
+            Err(detail) => {
+                push(Vec::new(), &mut sources, "doctor", false, detail);
+            }
+        }
+    }
+    if !opts.offline && want(opts, "stack-sync") {
+        let entries = collect_stack_sync(roots);
+        match entries {
+            Ok((entries, detail)) => {
+                push(entries.clone(), &mut sources, "stack-sync", true, detail);
+                raw.extend(entries);
+            }
+            Err(detail) => {
+                push(Vec::new(), &mut sources, "stack-sync", false, detail);
+            }
+        }
+    }
+    if !opts.offline
+        && want(opts, "android")
+        && std::env::var("ERRFIX_ANDROID_LOGCAT").ok().as_deref() == Some("1")
+    {
+        let entries = collect_android();
+        match entries {
+            Ok((entries, detail)) => {
+                push(entries.clone(), &mut sources, "android", true, detail);
+                raw.extend(entries);
+            }
+            Err(detail) => {
+                push(Vec::new(), &mut sources, "android", false, detail);
+            }
+        }
+    }
+
+    let errors = dedupe(raw);
+    ScanOutput {
+        tool: "errfix".to_string(),
+        version: VERSION.to_string(),
+        generated_at: now_iso(),
+        errors,
+        sources,
+        offline: opts.offline,
+    }
+}
+
+fn file_source(
+    path: &Path,
+    source: &str,
+    parser: fn(&str, &str) -> Vec<RawError>,
+) -> (Vec<RawError>, (bool, String)) {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let n = text.lines().count();
+            (parser(&text, source), (true, format!("read {} line(s) from {}", n, path.display())))
+        }
+        Err(e) => (Vec::new(), (false, format!("skipped: cannot read {} ({e})", path.display()))),
+    }
+}
+
+/// One parsed log head line: `YYYY-MM-DD HH:MM:SS,mmm LEVEL logger: message`.
+#[derive(Clone, Debug)]
+pub struct Head {
+    /// Date and time joined as in the log (`YYYY-MM-DD HH:MM:SS,mmm`).
+    pub time: String,
+    /// Level token upper-cased.
+    pub level: String,
+    /// Logger name (empty when absent).
+    pub logger: String,
+    /// Message body.
+    pub message: String,
+}
+
+fn level_token(tok: &str) -> Option<String> {
+    let lvl = tok.trim_end_matches([':', ']', '[']).trim_matches(['[', ']']).to_ascii_uppercase();
+    if matches!(
+        lvl.as_str(),
+        "INFO" | "WARNING" | "WARN" | "ERROR" | "CRITICAL" | "DEBUG" | "TRACE"
+    ) {
+        Some(lvl)
+    } else {
+        None
+    }
+}
+
+/// Parse a timestamped log head. Returns `None` for continuation lines. Handles both
+/// `YYYY-MM-DD HH:MM:SS,mmm LEVEL logger: message` and ISO tracing lines
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ LEVEL target: message`.
+pub fn parse_head(line: &str) -> Option<Head> {
+    let mut it = line.split_whitespace();
+    let first = it.next()?;
+    let second = it.next()?;
+    if first.len() < 8 || !first.contains('-') || !first.chars().next()?.is_ascii_digit() {
+        return None;
+    }
+    // ISO timestamp: the first token carries date and time, the second is the level.
+    if first.contains('T') && first.contains(':') {
+        let lvl = level_token(second)?;
+        return Some(finish_head(first.to_string(), lvl, it.collect::<Vec<_>>().join(" ")));
+    }
+    let third = it.next()?;
+    if !second.contains(':') {
+        return None;
+    }
+    let lvl = level_token(third)?;
+    Some(finish_head(format!("{first} {second}"), lvl, it.collect::<Vec<_>>().join(" ")))
+}
+
+fn finish_head(time: String, level: String, rest: String) -> Head {
+    let (logger, message) = match rest.split_once(": ") {
+        Some((l, m)) if !l.contains(' ') && l.len() <= 80 => (l.to_string(), m.to_string()),
+        _ => (String::new(), rest),
+    };
+    Head { time, level, logger, message }
+}
+
+fn severity_of(level: &str) -> Option<Severity> {
+    match level {
+        "ERROR" | "CRITICAL" => Some(Severity::Error),
+        "WARNING" | "WARN" => Some(Severity::Warning),
+        _ => None,
+    }
+}
+
+/// Parse Python-style timestamped logs (gateway.log, journal payload). Multi-line blocks
+/// (tracebacks) attach to the preceding ERROR/WARNING record.
+pub fn parse_level_log(text: &str, source: &str) -> Vec<RawError> {
+    let mut out: Vec<RawError> = Vec::new();
+    let mut cur: Option<(Head, Severity, Vec<String>)> = None;
+
+    fn flush(
+        out: &mut Vec<RawError>,
+        source: &str,
+        cur: &mut Option<(Head, Severity, Vec<String>)>,
+    ) {
+        if let Some((head, sev, lines)) = cur.take() {
+            out.push(build_record(source, head, sev, lines));
+        }
+    }
+
+    for line in text.lines() {
+        if let Some(head) = parse_head(line) {
+            flush(&mut out, source, &mut cur);
+            if let Some(sev) = severity_of(&head.level) {
+                let first = line.to_string();
+                cur = Some((head, sev, vec![first]));
+            } else if head.message.contains("Traceback (most recent call last)") {
+                let mut h = head;
+                h.logger = h.logger.clone();
+                let first = line.to_string();
+                cur = Some((h, Severity::Error, vec![first]));
+            }
+            continue;
+        }
+        if line.trim_start().starts_with("Traceback (most recent call last)") && cur.is_none() {
+            let head = Head {
+                time: String::new(),
+                level: "ERROR".to_string(),
+                logger: String::new(),
+                message: "Traceback".to_string(),
+            };
+            cur = Some((head, Severity::Error, vec![line.to_string()]));
+            continue;
+        }
+        if let Some((_, _, lines)) = cur.as_mut() {
+            if lines.len() < 200 {
+                lines.push(line.to_string());
+            }
+        }
+    }
+    flush(&mut out, source, &mut cur);
+    out
+}
+
+fn build_record(source: &str, head: Head, sev: Severity, lines: Vec<String>) -> RawError {
+    // Title = the logged message. For a bare traceback (empty head message) use the final
+    // exception line. The full block stays in `detail`.
+    let mut title = truncate_chars(head.message.trim(), 160);
+    let mut body_lines = lines.clone();
+    if title.is_empty() {
+        if let Some(last) = body_lines.iter().rev().find(|l| !l.trim().is_empty()) {
+            title = truncate_chars(last.trim(), 160);
+        }
+    }
+    if title.is_empty() {
+        title = "(empty message)".to_string();
+    }
+    body_lines.retain(|l| !l.trim().is_empty());
+    let detail = truncate_chars(&body_lines.join("\n"), 4000);
+    RawError {
+        source: source.to_string(),
+        severity: sev,
+        time: head.time,
+        logger: head.logger,
+        title,
+        detail,
+        context: body_lines.into_iter().take(8).collect(),
+    }
+}
+
+/// Parse the Rust desktop log: tracing lines plus panic blocks (`thread '…' panicked at …`).
+pub fn parse_desktop_log(text: &str, source: &str) -> Vec<RawError> {
+    let mut out = parse_level_log(text, source);
+    let mut lines = text.lines().peekable();
+    let mut idx = 0usize;
+    let all: Vec<&str> = text.lines().collect();
+    let _ = &mut lines;
+    while idx < all.len() {
+        let line = all[idx];
+        let trimmed = line.trim();
+        let is_panic = trimmed.contains("panicked at")
+            || (trimmed.starts_with("thread '") && trimmed.contains("panicked"));
+        if is_panic {
+            let mut block = vec![line.to_string()];
+            let mut j = idx + 1;
+            while j < all.len() && j < idx + 40 {
+                let next = all[j];
+                if parse_head(next).is_some() || next.trim().is_empty() {
+                    break;
+                }
+                block.push(next.to_string());
+                j += 1;
+            }
+            out.push(RawError {
+                source: source.to_string(),
+                severity: Severity::Error,
+                time: String::new(),
+                logger: "panic".to_string(),
+                title: truncate_chars(trimmed, 160),
+                detail: truncate_chars(&block.join("\n"), 4000),
+                context: block.into_iter().take(8).collect(),
+            });
+            idx = j;
+            continue;
+        }
+        // Plain ERROR lines without a timestamp (e.g. `[ERROR] ...`).
+        if parse_head(line).is_none() {
+            let lvl = trimmed.trim_start_matches(['[', ' ']);
+            if lvl.starts_with("ERROR") {
+                out.push(simple(source, Severity::Error, "desktop", trimmed));
+            }
+        }
+        idx += 1;
+    }
+    out
+}
+
+fn simple(source: &str, sev: Severity, logger: &str, message: &str) -> RawError {
+    RawError {
+        source: source.to_string(),
+        severity: sev,
+        time: String::new(),
+        logger: logger.to_string(),
+        title: truncate_chars(message, 160),
+        detail: truncate_chars(message, 4000),
+        context: vec![message.to_string()],
+    }
+}
+
+/// Strip `journald -o short-iso` prefixes (`… hermes[123]: `) and parse the embedded log lines.
+pub fn parse_journal(text: &str) -> Vec<RawError> {
+    let mut payload: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if let Some(idx) = line.find("hermes[") {
+            if let Some(close) = line[idx..].find("]: ") {
+                payload.push(line[idx + close + 3..].to_string());
+                continue;
+            }
+        }
+        if line.contains("hermes") && line.contains("]: ") {
+            if let Some(close) = line.find("]: ") {
+                payload.push(line[close + 3..].to_string());
+            }
+        }
+    }
+    let joined = payload.join("\n");
+    parse_level_log(&joined, "journal")
+}
+
+fn run_cmd(
+    program: &str,
+    args: &[&str],
+    timeout_secs: u64,
+) -> Result<std::process::Output, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if start.elapsed() > Duration::from_secs(timeout_secs) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("{program}: timed out after {timeout_secs}s"));
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Err(e) => return Err(format!("{program}: {e}")),
+        }
+    }
+    child.wait_with_output().map_err(|e| format!("{program}: {e}"))
+}
+
+fn collect_journal() -> Result<(Vec<RawError>, String), String> {
+    let out = run_cmd(
+        "journalctl",
+        &[
+            "--user",
+            "-u",
+            "hermes-gateway",
+            "--since",
+            "-7 days",
+            "-o",
+            "short-iso",
+            "--no-pager",
+            "-n",
+            "3000",
+        ],
+        15,
+    )?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let entries = parse_journal(&text);
+    Ok((entries, format!("journalctl hermes-gateway (last 7 days, {})", text.lines().count())))
+}
+
+/// Parse `hermes plugins list --json` for failed/errored plugins.
+pub fn parse_plugins_json(text: &str) -> Vec<RawError> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let arr = v.as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for item in arr {
+        let name = item["name"].as_str().unwrap_or("").to_string();
+        let status = item["status"].as_str().unwrap_or("");
+        let err = item["error"]
+            .as_str()
+            .or_else(|| item["load_error"].as_str())
+            .unwrap_or("")
+            .to_string();
+        let failed =
+            matches!(status, "error" | "failed" | "load_failed" | "broken") || !err.is_empty();
+        if !failed || name.is_empty() {
+            continue;
+        }
+        let detail = if err.is_empty() {
+            format!("plugin {name} status={status}")
+        } else {
+            format!("plugin {name} status={status}: {err}")
+        };
+        out.push(RawError {
+            source: "plugin".to_string(),
+            severity: Severity::Error,
+            time: String::new(),
+            logger: format!("plugin/{name}"),
+            title: truncate_chars(&detail, 160),
+            detail,
+            context: vec![format!("plugin: {name}")],
+        });
+    }
+    out
+}
+
+fn collect_plugins() -> Result<(Vec<RawError>, String), String> {
+    let out = run_cmd("hermes", &["plugins", "list", "--json"], 20)?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "skipped: hermes plugins list failed ({})",
+            truncate_chars(err.trim(), 120)
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let entries = parse_plugins_json(&text);
+    Ok((entries, "hermes plugins list --json".to_string()))
+}
+
+/// Parse `{"issues": [...]}` from `/api/config/issues`.
+pub fn parse_config_issues_json(text: &str) -> Vec<RawError> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    let issues = v["issues"].as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for issue in issues {
+        let msg = issue["message"]
+            .as_str()
+            .or_else(|| issue["detail"].as_str())
+            .or_else(|| issue["issue"].as_str())
+            .or_else(|| issue.as_str())
+            .unwrap_or("")
+            .to_string();
+        if msg.trim().is_empty() {
+            continue;
+        }
+        let sev = match issue["severity"].as_str().unwrap_or("warning") {
+            "error" | "fatal" => Severity::Error,
+            _ => Severity::Warning,
+        };
+        let key = issue["key"].as_str().unwrap_or("");
+        let detail = if key.is_empty() { msg.clone() } else { format!("{msg} (key: {key})") };
+        out.push(RawError {
+            source: "config".to_string(),
+            severity: sev,
+            time: String::new(),
+            logger: "config".to_string(),
+            title: truncate_chars(&msg, 160),
+            detail,
+            context: vec![truncate_chars(&msg, 400)],
+        });
+    }
+    out
+}
+
+fn http_get(addr: &str, path: &str) -> Result<(u16, String), String> {
+    let mut stream = TcpStream::connect(addr).map_err(|e| format!("connect {addr}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\n\r\n");
+    use std::io::Write;
+    stream.write_all(req.as_bytes()).map_err(|e| format!("write: {e}"))?;
+    let mut buf = Vec::new();
+    let _ = stream.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let code = head.split_whitespace().nth(1).and_then(|c| c.parse::<u16>().ok()).unwrap_or(0);
+    Ok((code, body.to_string()))
+}
+
+fn collect_config_issues() -> Result<(Vec<RawError>, String), String> {
+    let url =
+        std::env::var("ERRFIX_GATEWAY_URL").unwrap_or_else(|_| "http://127.0.0.1:9120".to_string());
+    let addr = url.trim_start_matches("http://").trim_end_matches('/').to_string();
+    match http_get(&addr, "/api/config/issues") {
+        Ok((200, body)) => {
+            let entries = parse_config_issues_json(&body);
+            Ok((entries, format!("GET {url}/api/config/issues")))
+        }
+        Ok((code, body)) => Err(format!(
+            "skipped: {url}/api/config/issues returned {code} ({})",
+            truncate_chars(body.trim(), 80)
+        )),
+        Err(e) => Err(format!("skipped: {url}/api/config/issues unreachable ({e})")),
+    }
+}
+
+/// Parse `hermes-powerkit doctor` output: `✗`/`!` lines and `:missing`/`:fail` markers.
+pub fn parse_doctor_text(text: &str, exit_failed: bool) -> Vec<RawError> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let failed = t.starts_with('✗')
+            || t.starts_with('!')
+            || t.contains(":missing")
+            || t.contains(":fail")
+            || t.to_ascii_lowercase().contains(" failed");
+        if !failed {
+            continue;
+        }
+        let detail = truncate_chars(t, 600);
+        out.push(RawError {
+            source: "doctor".to_string(),
+            severity: Severity::Error,
+            time: String::new(),
+            logger: "hermes-powerkit doctor".to_string(),
+            title: truncate_chars(t, 160),
+            detail,
+            context: vec![truncate_chars(t, 400)],
+        });
+    }
+    if out.is_empty() && exit_failed {
+        out.push(simple(
+            "doctor",
+            Severity::Error,
+            "hermes-powerkit doctor",
+            "hermes-powerkit doctor exited non-zero without a failure line",
+        ));
+    }
+    out
+}
+
+fn collect_doctor() -> Result<(Vec<RawError>, String), String> {
+    let out = run_cmd("hermes-powerkit", &["doctor"], 60)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let combined = format!("{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    let entries = parse_doctor_text(&combined, !out.status.success());
+    Ok((entries, "hermes-powerkit doctor".to_string()))
+}
+
+fn collect_stack_sync(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
+    let root = std::env::var("HERMES_STACK_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| roots.home.join("projects").join("hermes-stack"));
+    if !root.join("stack.json").is_file() {
+        return Err(format!("skipped: no hermes-stack checkout at {}", root.display()));
+    }
+    let out = run_cmd_in("stack-sync", &["check"], 30, &root)?;
+    if out.status.success() {
+        return Ok((Vec::new(), "stack-sync check".to_string()));
+    }
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let detail = truncate_chars(text.trim(), 1500);
+    Ok((
+        vec![RawError {
+            source: "stack-sync".to_string(),
+            severity: Severity::Error,
+            time: String::new(),
+            logger: "stack-sync check".to_string(),
+            title: "stack-sync check failed".to_string(),
+            detail: detail.clone(),
+            context: text.lines().take(8).map(|l| truncate_chars(l, 400)).collect(),
+        }],
+        "stack-sync check".to_string(),
+    ))
+}
+
+fn run_cmd_in(
+    program: &str,
+    args: &[&str],
+    timeout_secs: u64,
+    cwd: &Path,
+) -> Result<std::process::Output, String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if start.elapsed() > Duration::from_secs(timeout_secs) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("{program}: timed out after {timeout_secs}s"));
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Err(e) => return Err(format!("{program}: {e}")),
+        }
+    }
+    child.wait_with_output().map_err(|e| format!("{program}: {e}"))
+}
+
+/// Parse `adb logcat -d` for fatal exceptions and Rust panics.
+pub fn parse_adb_logcat(text: &str) -> Vec<RawError> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let l = lines[i];
+        let hit = l.contains("FATAL EXCEPTION")
+            || l.contains("AndroidRuntime")
+            || l.contains("panicked at")
+            || l.contains(" E/")
+            || l.contains("rust_panic");
+        if hit {
+            let mut block = vec![l.to_string()];
+            let mut j = i + 1;
+            while j < lines.len() && j < i + 15 && !lines[j].contains("FATAL EXCEPTION") {
+                if lines[j].contains(" E/") || lines[j].contains("FATAL") {
+                    block.push(lines[j].to_string());
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let title = truncate_chars(block.last().map(String::as_str).unwrap_or(l).trim(), 160);
+            out.push(RawError {
+                source: "android".to_string(),
+                severity: Severity::Error,
+                time: String::new(),
+                logger: "logcat".to_string(),
+                title,
+                detail: truncate_chars(&block.join("\n"), 4000),
+                context: block.into_iter().take(8).collect(),
+            });
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn collect_android() -> Result<(Vec<RawError>, String), String> {
+    let out = run_cmd("adb", &["logcat", "-d", "-t", "300"], 15)?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok((parse_adb_logcat(&text), "adb logcat -d -t 300".to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GATEWAY: &str = "\
+2026-12-18 04:30:21,029 ERROR gateway.session: Session DB refused further writes on this handle for local-97cc95826083691759a0b81da3efc1a0dbdd436693374a66a00f253a345609d7 (StoreReplaced); stopping SQLite writes
+2026-12-18 04:30:21,030 WARNING gateway.run: No messaging platforms enabled.
+2026-12-18 04:30:23,765 ERROR gateway.session_settlement_recovery: Settlement or publication of admission 2948dd923ead485eb10477437bec4822 failed
+Traceback (most recent call last):
+  File \"x.py\", line 1, in <module>
+    import missingmod
+ModuleNotFoundError: No module named 'missingmod'
+2026-12-18 04:31:10,507 ERROR gateway.run_runtime: Profile /home/x/.hermes/profiles/alpha workers did not stop; ownership retained
+2026-12-18 05:00:00,000 ERROR gateway.session_settlement_recovery: Settlement or publication of admission 99998888deadbeef failed
+";
+
+    #[test]
+    fn parses_levels_tracebacks_and_dedupes() {
+        let raw = parse_level_log(GATEWAY, "gateway-log");
+        // 4 head lines with levels + 1 traceback attached to the preceding ERROR record.
+        assert_eq!(raw.len(), 5);
+        let entries = dedupe(raw);
+        let find = |needle: &str| entries.iter().find(|e| e.title.contains(needle)).unwrap();
+        let settle = find("Settlement or publication");
+        assert_eq!(settle.occurrences, 2);
+        assert_eq!(settle.severity, Severity::Error);
+        assert_eq!(settle.last_seen, "2026-12-18 05:00:00,000");
+        assert_eq!(settle.time, "2026-12-18 04:30:23,765");
+        let warn = find("No messaging platforms");
+        assert_eq!(warn.severity, Severity::Warning);
+        let tb = entries.iter().find(|e| e.detail.contains("ModuleNotFoundError")).unwrap();
+        assert!(tb.detail.contains("Traceback"));
+        assert!(tb.title.contains("Settlement or publication"));
+    }
+
+    #[test]
+    fn signatures_stable_across_variable_ids() {
+        let a = make_sig("Settlement 2948dd923ead485eb10477437bec4822 failed");
+        let b = make_sig("Settlement 99998888deadbeef failed");
+        assert_eq!(a, b);
+        assert!(a.contains("<hex>"));
+        let s1 = crate::model::make_signature(
+            "gateway-log",
+            Severity::Error,
+            "gateway.session",
+            "Session for local-97cc95826083691759a0b81da3efc1a0dbdd436693374a66a00f253a345609d7 (StoreReplaced)",
+        );
+        let s2 = crate::model::make_signature(
+            "gateway-log",
+            Severity::Error,
+            "gateway.session",
+            "Session for local-00000000000000000000000000000000000000000000000000000000000000ff (StoreReplaced)",
+        );
+        assert_eq!(s1, s2);
+        assert_eq!(crate::model::entry_id(&s1), crate::model::entry_id(&s2));
+    }
+
+    fn make_sig(msg: &str) -> String {
+        crate::model::make_signature("gateway-log", Severity::Error, "", msg)
+    }
+
+    #[test]
+    fn desktop_log_panics_and_levels() {
+        let text = "\
+2026-12-18T04:30:21.029Z ERROR hermes_desktop: websocket closed unexpectedly
+2026-12-18T04:30:22.000Z WARN  hermes_desktop::ui: repaint lag 900ms
+thread 'main' panicked at src/shell.rs:42:9:
+index out of bounds
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+";
+        let raw = parse_desktop_log(text, "desktop-log");
+        assert!(raw.len() >= 3, "got {raw:?}");
+        let entries = dedupe(raw);
+        assert!(entries.iter().any(|e| e.title.contains("panicked")));
+        assert!(entries
+            .iter()
+            .any(|e| e.severity == Severity::Warning && e.title.contains("repaint lag")));
+    }
+
+    #[test]
+    fn journal_strips_systemd_prefix() {
+        let text = "\
+Dec 18 17:07:07 hunter hermes[1567]: 2026-12-18 17:07:07,549 WARNING speech.voice.live: GPT-Live: the ChatGPT sign-in is unavailable (AuthError)
+Dec 18 17:07:08 hunter hermes[1567]: 2026-12-18 17:07:08,469 WARNING speech.voice.live: GPT-Live: the ChatGPT sign-in is unavailable (AuthError)
+";
+        let raw = parse_journal(text);
+        assert_eq!(raw.len(), 2);
+        let entries = dedupe(raw);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].occurrences, 2);
+        assert_eq!(entries[0].source, "journal");
+    }
+
+    #[test]
+    fn plugins_failures_only() {
+        let json = r#"[
+          {"name":"ok","status":"enabled"},
+          {"name":"brokenplug","status":"error","error":"ImportError: No module named 'foo'"},
+          {"name":"bad2","status":"failed"}
+        ]"#;
+        let raw = parse_plugins_json(json);
+        assert_eq!(raw.len(), 2);
+        assert!(raw[0].title.contains("brokenplug"));
+        assert!(raw[0].detail.contains("ImportError"));
+    }
+
+    #[test]
+    fn config_issues_fixture() {
+        let json = r#"{"issues":[{"severity":"error","message":"Unknown config key 'foo.bar' in config.yaml","key":"foo.bar"}]}"#;
+        let raw = parse_config_issues_json(json);
+        assert_eq!(raw.len(), 1);
+        assert_eq!(raw[0].severity, Severity::Error);
+        assert!(raw[0].detail.contains("foo.bar"));
+    }
+
+    #[test]
+    fn doctor_failures() {
+        let text = "✓ doctor:tools: ok\n✗ doctor:plugins: foo:missing\n✓ doctor:stack: ok\n";
+        let raw = parse_doctor_text(text, false);
+        assert_eq!(raw.len(), 1);
+        assert!(raw[0].title.contains("foo:missing"));
+        let raw = parse_doctor_text("✓ all good\n", true);
+        assert_eq!(raw.len(), 1);
+    }
+
+    #[test]
+    fn adb_logcat_fatal_exception() {
+        let text = "12-18 04:30:21.029 1234 1234 E AndroidRuntime: FATAL EXCEPTION: main\n12-18 04:30:21.030 1234 1234 E AndroidRuntime: java.lang.NullPointerException: boom\n";
+        let raw = parse_adb_logcat(text);
+        assert!(!raw.is_empty());
+        assert_eq!(raw[0].severity, Severity::Error);
+    }
+}

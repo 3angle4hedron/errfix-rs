@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (deny warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests (unit + integration)
+        run: cargo test --locked
+      - name: Rustdoc (deny warnings)
+        run: cargo doc --locked --no-deps --document-private-items
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Release build
+        run: cargo build --release --locked --bin errfix
+      - name: CLI version
+        run: test "$(target/release/errfix --version)" = "errfix $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+      - name: CLI smoke on a scratch home
+        run: |
+          export HOME="$(mktemp -d)"
+          export ERRFIX_HOME="$HOME/.local/share/errfix"
+          mkdir -p "$HOME/.hermes/logs"
+          printf '2026-01-01 00:00:00,000 ERROR gateway.run: smoke failure 123\n' > "$HOME/.hermes/logs/gateway.log"
+          target/release/errfix scan --offline --json | grep '"title": "smoke failure 123"' >/dev/null
+          id=$(target/release/errfix scan --offline --json | sed -n 's/.*"id": "\(e[0-9a-f]*\)".*/\1/p' | head -n 1)
+          target/release/errfix report "$id" >/dev/null
+          target/release/errfix fix "$id" --dry-run | grep 'would-run' >/dev/null
+          target/release/errfix fastpaths --json | grep 'dashboard-bind-refusal' >/dev/null
+      - name: Install script syntax
+        run: sh -n install.sh
+      - name: Plugin syntax and manifest
+        run: |
+          python3 -m py_compile plugin/__init__.py plugin/errfix.py plugin/dashboard/plugin_api.py
+          node --check plugin/dashboard/dist/index.js
+          python3 -c "import json; m=json.load(open('plugin/dashboard/manifest.json')); assert m['name']=='errfix' and m['tab']['path']=='/errors' and m['label']=='Report errors' and 'auto' in m and set(['error','bug','crash','broken','fix','report errors']) <= set(m['auto']['triggers'])"
+          grep -q '^name: errfix' plugin/plugin.yaml
+          python3 -c "import json; d=json.load(open('stack-part.json')); assert d['name']=='errfix-rs' and len(d) >= 14"
+      - name: Plugin unit tests
+        run: python3 -m unittest discover -s tests -p 'test_plugin.py' -v

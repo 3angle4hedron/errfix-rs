@@ -1,0 +1,23 @@
+name: errfix
+version: 0.1.0
+description: "Report errors for Hermes: scan logs, journal, plugin load failures, config issues and doctor failures; dedupe by signature; fast-path remedies for known errors plus agent work orders that diagnose and repair the rest."
+author: errfix-rs contributors
+license: MIT OR Apache-2.0
+homepage: https://github.com/hunterlaidlawwork/errfix-rs
+manifest_version: 2
+kind: standalone
+requires_hermes: ">=0.21.0"
+provides_tools: []
+provides_hooks: []
+auto:
+  description: "Report errors for Hermes: scan logs, journal, plugin load failures, config issues and doctor failures; show the list, run a fast-path fix, or spawn the repair agent"
+  intent: report Hermes errors, list open errors, fix a reported error
+  always: false
+  triggers:
+    - error
+    - errors
+    - bug
+    - crash
+    - broken
+    - fix
+    - report errors

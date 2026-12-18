@@ -1,0 +1,32 @@
+[package]
+name = "errfix-rs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "Report errors for Hermes: collect errors from logs, journal, plugins, config and doctor; dedupe by signature; fast-path fixes plus an agent work order that diagnoses and repairs the rest"
+repository = "https://github.com/hunterlaidlawwork/errfix-rs"
+readme = "README.md"
+keywords = ["hermes", "errors", "diagnostics", "agent", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+
+[lib]
+name = "errfix"
+path = "src/lib.rs"
+
+[[bin]]
+name = "errfix"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

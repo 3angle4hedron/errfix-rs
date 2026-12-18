@@ -1,0 +1,197 @@
+//! `errfix` command line.
+
+use clap::{Parser, Subcommand};
+use errfix::fastpath;
+use errfix::job::{self, FixOptions, JobStore};
+use errfix::paths::Roots;
+use errfix::render;
+use errfix::scan::{self, now_iso, ScanOptions};
+use errfix::store::ReportStore;
+use errfix::TOOL;
+use serde_json::json;
+use std::process::ExitCode;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "errfix",
+    version,
+    about = "Report errors for Hermes and fix them: scan logs/config/doctor/plugins, fast-path known fixes, agent work orders for the rest"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand, Debug)]
+enum Cmd {
+    /// Collect errors into ~/.local/share/errfix/reports.json and list open ones
+    Scan {
+        /// JSON output
+        #[arg(long)]
+        json: bool,
+        /// File sources only (skip journalctl, CLI and HTTP collectors)
+        #[arg(long)]
+        offline: bool,
+        /// Restrict to a source name (repeatable): gateway-log, journal, desktop-log, plugin,
+        /// config, doctor, stack-sync, android
+        #[arg(long = "source")]
+        sources: Vec<String>,
+    },
+    /// Show one error in full
+    Report {
+        /// Error id from `errfix scan`
+        id: String,
+        /// JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// Fix an error (fast path, or an agent work order) or show job status
+    Fix {
+        /// Error id(s) from `errfix scan`
+        ids: Vec<String>,
+        /// Fix every open error
+        #[arg(long)]
+        all: bool,
+        /// Plan only; write nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Confirm applying/spawning the agent
+        #[arg(long)]
+        yes: bool,
+        /// Show job status and reconcile running jobs
+        #[arg(long)]
+        status: bool,
+        /// JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// List known-error fast paths
+    Fastpaths {
+        /// JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mark an error resolved without running a fix
+    Resolve {
+        /// Error id
+        id: String,
+        /// Resolution note
+        #[arg(long, default_value = "resolved by operator")]
+        note: String,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let roots = Roots::from_env();
+    match run(cli, &roots) {
+        Ok(code) => ExitCode::from(code),
+        Err((code, msg)) => {
+            eprintln!("errfix: {msg}");
+            ExitCode::from(code)
+        }
+    }
+}
+
+fn run(cli: Cli, roots: &Roots) -> Result<u8, (u8, String)> {
+    match cli.cmd {
+        Cmd::Scan { json, offline, sources } => {
+            let out = scan::scan(roots, &ScanOptions { offline, sources });
+            let mut store = ReportStore::load(roots);
+            let names: Vec<String> = out.sources.iter().map(|s| s.name.clone()).collect();
+            let now = now_iso();
+            let stats = store.merge(out.errors.clone(), &names, &now);
+            store.save(roots).map_err(|e| (1, format!("save report store: {e}")))?;
+            if json {
+                let open: Vec<_> = store.open();
+                let body = json!({
+                    "tool": TOOL,
+                    "version": errfix::VERSION,
+                    "generated_at": out.generated_at,
+                    "offline": out.offline,
+                    "sources": out.sources,
+                    "stats": {
+                        "scanned": stats.scanned,
+                        "new": stats.new_entries,
+                        "dropped": stats.dropped,
+                        "resolved_kept": stats.resolved_kept,
+                        "open": open.len(),
+                    },
+                    "errors": open,
+                });
+                println!("{}", serde_json::to_string_pretty(&body).unwrap_or_else(|_| "{}".into()));
+            } else {
+                print!("{}", render::scan_text(&out, &store, roots));
+            }
+            Ok(0)
+        }
+        Cmd::Report { id, json } => {
+            let store = ReportStore::load(roots);
+            let Some(e) = store.get(&id) else {
+                return Err((2, format!("unknown error id: {id} (run `errfix scan` first)")));
+            };
+            if json {
+                let mut v = serde_json::to_value(e).unwrap_or_else(|_| json!({}));
+                if let Some(fp) = fastpath::detect(e) {
+                    v["fastpath_detail"] = fastpath::to_json(&fp);
+                }
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_else(|_| "{}".into()));
+            } else {
+                print!("{}", render::report_text(e, roots));
+            }
+            Ok(0)
+        }
+        Cmd::Fix { ids, all, dry_run, yes, status, json } => {
+            let mut store = ReportStore::load(roots);
+            if !status && !roots.reports_file().is_file() {
+                // No store yet: scan offline so fix works without a manual scan first.
+                let out = scan::scan(roots, &ScanOptions { offline: true, ..Default::default() });
+                let names: Vec<String> = out.sources.iter().map(|s| s.name.clone()).collect();
+                store.merge(out.errors, &names, &now_iso());
+                store.save(roots).map_err(|e| (1, format!("save report store: {e}")))?;
+            }
+            let mut jobs = JobStore::load(roots);
+            let opts = FixOptions { ids, all, dry_run, yes, status };
+            let report = job::run_fix(roots, &mut store, &mut jobs, &opts).map_err(|e| (2, e))?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".into())
+                );
+            } else if status {
+                print!("{}", render::status_text(&report.jobs));
+            } else {
+                print!("{}", render::fix_text(&report));
+            }
+            Ok(if report.needs_confirm { 4 } else { 0 })
+        }
+        Cmd::Fastpaths { json } => {
+            if json {
+                let items: Vec<_> = fastpath::CATALOG
+                    .iter()
+                    .map(|(id, name, mode, remedy)| {
+                        json!({"id": id, "name": name, "mode": mode, "remedy": remedy})
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"fastpaths": items}))
+                        .unwrap_or_else(|_| "{}".into())
+                );
+            } else {
+                print!("{}", render::fastpaths_text());
+            }
+            Ok(0)
+        }
+        Cmd::Resolve { id, note } => {
+            let mut store = ReportStore::load(roots);
+            let now = now_iso();
+            if !store.resolve(&id, &note, &now) {
+                return Err((2, format!("unknown error id: {id}")));
+            }
+            store.save(roots).map_err(|e| (1, format!("save report store: {e}")))?;
+            println!("resolved {id} — {note}");
+            Ok(0)
+        }
+    }
+}

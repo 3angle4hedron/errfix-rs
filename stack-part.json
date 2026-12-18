@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "name": "errfix-rs",
+  "tagline": "Report errors for Hermes: scan logs, journal, plugins, config and doctor; dedupe by signature; fast-path known fixes plus an agent that diagnoses and repairs the rest.",
+  "what_it_is": "Rust crate and CLI `errfix` that collects Hermes errors from gateway.log, the hermes-gateway user journal, hermes-rs-desktop.log, plugin load failures, /api/config/issues, `hermes-powerkit doctor` and `stack-sync check` (optional adb logcat) into one report store at ~/.local/share/errfix/reports.json, deduplicated by normalized signature (numbers, hex ids, uuids and session ids collapsed). Known errors use exact Rust fast paths: automatic config edits with a timestamped backup and verification (dashboard bind refusal, unknown config key, plugin import error) and manual remedies recorded as needs-human (gateway port in use, provider 401/missing token, state.db replaced, live-voice auth, retained profile workers). Other errors spawn a Hermes agent run (`hermes -z SPEC.md`) with a strict work order; the agent writes RESULT.json and the CLI reconciles, re-checks the source and marks the report resolved only when the error is gone. Ships an OG Hermes plugin (slash /errors, hermes errfix, dashboard routes GET /api/plugins/errfix/errors, POST /api/plugins/errfix/fix, GET /api/plugins/errfix/jobs, dashboard page /errors, native desktop page + Report errors sidebar row, auto triggers), a Rust Hermes Report errors screen, hermes-tui-rs /errors, and a skill.",
+  "why_it_exists": "Hermes errors are scattered across gateway.log, systemd journal, desktop logs, plugin discovery, config issues and doctor output, repeated hundreds of times per signature, with no single place to see them or fix them. errfix gives one deduplicated list, fixes common misconfigurations automatically with a backup and a verification step, and routes the rest to an agent with a strict diagnose-fix-verify contract and no access to secrets.",
+  "who_uses_it": [
+    "Hermes operators reporting and fixing errors (slash /errors, dashboard /errors page, desktop sidebar Report errors)",
+    "the Rust Hermes app (Report errors screen)",
+    "hermes-tui-rs (/errors command)",
+    "anyone triaging repeated gateway warnings or config failures"
+  ],
+  "inputs": [
+    "~/.hermes/logs/gateway.log (ERROR/WARNING/Traceback blocks)",
+    "journalctl --user -u hermes-gateway (last 7 days)",
+    "~/.hermes/logs/hermes-rs-desktop.log (tracing ERROR/WARN, panic blocks)",
+    "`hermes plugins list --json` (failed/error plugin entries)",
+    "GET /api/config/issues on the local dashboard (default http://127.0.0.1:9120)",
+    "`hermes-powerkit doctor` failure lines",
+    "`stack-sync check` in the hermes-stack checkout",
+    "optional `adb logcat -d -t 300` when ERRFIX_ANDROID_LOGCAT=1",
+    "~/.hermes/config.yaml (for fast-path edits)"
+  ],
+  "outputs": [
+    "~/.local/share/errfix/reports.json (atomic, 0600): deduplicated error entries with resolved state",
+    "text and JSON output of `errfix scan` / `errfix report <id>`",
+    "~/.local/share/errfix/jobs.json and jobs/<id>/{SPEC.md,agent.log,RESULT.json}",
+    "~/.local/share/errfix/backups/config.yaml.bak-errfix-<ts> before fast-path edits",
+    "plugin routes GET /api/plugins/errfix/errors, POST /api/plugins/errfix/fix, GET /api/plugins/errfix/jobs, GET /api/plugins/errfix/report/{id}"
+  ],
+  "interfaces": "errfix scan [--json] [--offline] [--source NAME] | report <id> | fix <id>|--all [--dry-run] [--yes] | fix --status | fastpaths [--json] | resolve <id> --note; slash /errors; hermes errfix; dashboard /errors; desktop Report errors; skill engineering/errfix",
+  "health_check": "errfix scan --offline --json && errfix fix --status --json",
+  "install": "./install.sh",
+  "depends_on": [],
+  "used_by": [
+    "Hermes plugin errfix (slash /errors, dashboard page and routes, desktop page + sidebar)",
+    "Hermes dashboard (/errors page)",
+    "hermes-mobile (Screen::ErrFix, Report errors)",
+    "hermes-tui-rs (/errors)"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "repo": "https://github.com/hunterlaidlawwork/errfix-rs"
+}
