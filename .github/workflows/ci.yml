@@ -55,3 +55,18 @@ jobs:
           python3 -c "import json; d=json.load(open('stack-part.json')); assert d['name']=='errfix-rs' and len(d) >= 14"
       - name: Plugin unit tests
         run: python3 -m unittest discover -s tests -p 'test_plugin.py' -v
+
+  cross: # the same suite on macOS and Windows: every version runs on all the hardware it ships for
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --locked
+      - name: Release build
+        run: cargo build --release --locked
