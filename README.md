@@ -141,8 +141,12 @@ the authenticated `gh` CLI (keyring login or `GITHUB_TOKEN` in the profile env):
   issue.
 - **Labels.** Created issues get `bug`, `errfix`, `auto-fix`; missing labels are created first.
 - **Repo.** `--repo` > `ERRFIX_GITHUB_REPO` > `github_repo` in
-  `~/.local/share/errfix/config.json` > `Hermes-cli-rs/Hermes-Agent-Rs` for `plugin`/`config`
-  errors > the current checkout's `origin` remote > `Hermes-cli-rs/Hermes-Agent-Rs`.
+  `~/.local/share/errfix/config.json` > the repo that owns the error (`src/repomap.rs`):
+  Python gateway loggers (`gateway.*`, `tui_gateway.*`, `tools.*`, ...) → `guild-gateway-fixes`,
+  `plugin/<name>` and `hermes_plugins.<category>__<name>` loggers → the repo named for that plugin
+  (`lobby` → `lobby-hub-rs`, `errfix` → `errfix-rs`, ...), `stack-sync` → `hermes-stack`,
+  `doctor` → `hermes-powerkit`, everything else → `Hermes-Agent-Rs`. The checkout's `origin`
+  is not consulted, so running from inside another repo no longer redirects reports.
 - **Offline outbox.** When `--offline` / `ERRFIX_OFFLINE=1` is set, or `gh` fails with a
   network error, the report is written to `~/.local/share/errfix/outbox/<signature>.json`
   (`action: queued`). `errfix outbox --flush` sends queued reports when online; publishing a

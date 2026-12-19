@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Source-to-repo map (`src/repomap.rs`): `report-github` files each error against the repo that
+  owns its logger, plugin or collector (gateway loggers -> `guild-gateway-fixes`, plugins by name,
+  `stack-sync` -> `hermes-stack`, `doctor` -> `hermes-powerkit`, default `Hermes-Agent-Rs`). The
+  current directory's git remote no longer redirects reports.
+
 ## 0.2.0 — 2026-12-19
 
 - `errfix report-github <id>` (alias `github-report`): sanitized GitHub issue with labels
