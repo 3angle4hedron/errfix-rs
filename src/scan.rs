@@ -519,12 +519,16 @@ fn collect_journal() -> Result<(Vec<RawError>, String), String> {
     Ok((entries, format!("journalctl hermes-gateway (last 7 days, {})", text.lines().count())))
 }
 
-/// Parse `hermes plugins list --json` for failed/errored plugins.
-pub fn parse_plugins_json(text: &str) -> Vec<RawError> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
-        return Vec::new();
-    };
-    let arr = v.as_array().cloned().unwrap_or_default();
+/// `hermes plugins list --json` summary: (total plugins, failed-plugin errors).
+/// Invalid or non-array JSON is an error, not "0 plugins" — the source must fail loud.
+pub fn parse_plugins_summary(text: &str) -> Result<(usize, Vec<RawError>), String> {
+    let v: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| format!("hermes plugins list --json returned invalid JSON ({e})"))?;
+    let arr = v
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "hermes plugins list --json returned a non-array JSON value".to_string())?;
+    let total = arr.len();
     let mut out = Vec::new();
     for item in arr {
         let name = item["name"].as_str().unwrap_or("").to_string();
@@ -554,7 +558,12 @@ pub fn parse_plugins_json(text: &str) -> Vec<RawError> {
             context: vec![format!("plugin: {name}")],
         });
     }
-    out
+    Ok((total, out))
+}
+
+/// Parse `hermes plugins list --json` for failed/errored plugins.
+pub fn parse_plugins_json(text: &str) -> Vec<RawError> {
+    parse_plugins_summary(text).map(|(_, e)| e).unwrap_or_default()
 }
 
 fn collect_plugins() -> Result<(Vec<RawError>, String), String> {
@@ -567,8 +576,11 @@ fn collect_plugins() -> Result<(Vec<RawError>, String), String> {
         ));
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let entries = parse_plugins_json(&text);
-    Ok((entries, "hermes plugins list --json".to_string()))
+    let (total, entries) = parse_plugins_summary(&text)?;
+    Ok((
+        entries.clone(),
+        format!("hermes plugins list --json · {total} entries, {} failed", entries.len()),
+    ))
 }
 
 /// Parse `{"issues": [...]}` from `/api/config/issues`.
@@ -608,11 +620,43 @@ pub fn parse_config_issues_json(text: &str) -> Vec<RawError> {
     out
 }
 
-fn http_get(addr: &str, path: &str) -> Result<(u16, String), String> {
+/// Dashboard session token for the local gateway's `/api/*` routes.
+/// `HERMES_DASHBOARD_SESSION_TOKEN` may be the token itself or `file:<path>`
+/// (the same convention `hermes_cli/web_server_session_token.py` reads).
+/// A token carrying CR/LF is dropped so it cannot split the request header.
+pub fn dashboard_session_token(raw: Option<&str>) -> Option<String> {
+    let raw = raw?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let token = if let Some(path) = raw.strip_prefix("file:") {
+        let text = std::fs::read_to_string(path.trim()).ok()?;
+        text.trim_start_matches('\u{feff}').trim().to_string()
+    } else {
+        raw.to_string()
+    };
+    if token.is_empty() || token.contains(['\r', '\n']) {
+        return None;
+    }
+    Some(token)
+}
+
+fn env_session_token() -> Option<String> {
+    let raw = std::env::var("HERMES_DASHBOARD_SESSION_TOKEN").ok();
+    dashboard_session_token(raw.as_deref())
+}
+
+fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, String), String> {
     let mut stream = TcpStream::connect(addr).map_err(|e| format!("connect {addr}: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\n\r\n");
+    let auth = match token {
+        Some(t) => format!("X-Hermes-Session-Token: {t}\r\n"),
+        None => String::new(),
+    };
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: application/json\r\n{auth}\r\n"
+    );
     use std::io::Write;
     stream.write_all(req.as_bytes()).map_err(|e| format!("write: {e}"))?;
     let mut buf = Vec::new();
@@ -623,19 +667,35 @@ fn http_get(addr: &str, path: &str) -> Result<(u16, String), String> {
     Ok((code, body.to_string()))
 }
 
+/// Detail text for a non-200 `/api/config/issues` answer. A 401 is called out as an
+/// auth gap (token required / rejected) rather than a bare "skipped" line.
+pub fn config_status_detail(url: &str, code: u16, body: &str, token_present: bool) -> String {
+    let body = truncate_chars(body.trim(), 80);
+    if code == 401 {
+        return if token_present {
+            format!(
+                "skipped: {url}/api/config/issues returned 401 — dashboard session token rejected (HERMES_DASHBOARD_SESSION_TOKEN does not match the running gateway)"
+            )
+        } else {
+            format!(
+                "skipped: {url}/api/config/issues returned 401 — dashboard session token required (set HERMES_DASHBOARD_SESSION_TOKEN or file:<path>) ({body})"
+            )
+        };
+    }
+    format!("skipped: {url}/api/config/issues returned {code} ({body})")
+}
+
 fn collect_config_issues() -> Result<(Vec<RawError>, String), String> {
     let url =
         std::env::var("ERRFIX_GATEWAY_URL").unwrap_or_else(|_| "http://127.0.0.1:9120".to_string());
     let addr = url.trim_start_matches("http://").trim_end_matches('/').to_string();
-    match http_get(&addr, "/api/config/issues") {
+    let token = env_session_token();
+    match http_get(&addr, "/api/config/issues", token.as_deref()) {
         Ok((200, body)) => {
             let entries = parse_config_issues_json(&body);
             Ok((entries, format!("GET {url}/api/config/issues")))
         }
-        Ok((code, body)) => Err(format!(
-            "skipped: {url}/api/config/issues returned {code} ({})",
-            truncate_chars(body.trim(), 80)
-        )),
+        Ok((code, body)) => Err(config_status_detail(&url, code, &body, token.is_some())),
         Err(e) => Err(format!("skipped: {url}/api/config/issues unreachable ({e})")),
     }
 }
@@ -909,6 +969,71 @@ Dec 18 22:59:33 hunter hermes[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_
         assert_eq!(raw.len(), 2);
         assert!(raw[0].title.contains("brokenplug"));
         assert!(raw[0].detail.contains("ImportError"));
+    }
+
+    #[test]
+    fn empty_plugin_list_is_zero_plugins_not_an_error() {
+        let (total, raw) = parse_plugins_summary("[]").unwrap();
+        assert_eq!(total, 0);
+        assert!(raw.is_empty());
+    }
+
+    #[test]
+    fn plugin_summary_counts_all_and_reports_failures() {
+        let json = r#"[{"name":"a","status":"enabled"},{"name":"b","status":"not enabled"},{"name":"c","status":"error","error":"ImportError: No module named 'sqlalchemy'"}]"#;
+        let (total, raw) = parse_plugins_summary(json).unwrap();
+        assert_eq!(total, 3);
+        assert_eq!(raw.len(), 1);
+        assert!(raw[0].detail.contains("sqlalchemy"));
+    }
+
+    #[test]
+    fn plugin_json_that_is_not_a_list_fails_loud() {
+        assert!(parse_plugins_summary("not json").unwrap_err().contains("invalid JSON"));
+        assert!(parse_plugins_summary(r#"{"plugins":[]}"#).unwrap_err().contains("non-array"));
+        assert!(parse_plugins_summary("").is_err());
+    }
+
+    #[test]
+    fn config_401_names_the_missing_or_rejected_token() {
+        let no_token = config_status_detail(
+            "http://127.0.0.1:9120",
+            401,
+            r#"{"detail":"Unauthorized"}"#,
+            false,
+        );
+        assert!(no_token.contains("401") && no_token.contains("token required"), "{no_token}");
+        let with_token = config_status_detail(
+            "http://127.0.0.1:9120",
+            401,
+            r#"{"detail":"Unauthorized"}"#,
+            true,
+        );
+        assert!(with_token.contains("token rejected"), "{with_token}");
+        let other = config_status_detail("http://127.0.0.1:9120", 503, "down", false);
+        assert!(other.contains("503") && !other.contains("token"), "{other}");
+    }
+
+    #[test]
+    fn session_token_reads_env_value_file_form_and_rejects_crlf() {
+        assert_eq!(dashboard_session_token(Some("  abc  ")).as_deref(), Some("abc"));
+        assert_eq!(dashboard_session_token(Some("")), None);
+        assert_eq!(dashboard_session_token(Some("a\r\nX-Evil: 1")), None);
+        let dir = std::env::temp_dir().join(format!("errfix-tok-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("token");
+        std::fs::write(&file, "\u{feff}tok-from-file\n").unwrap();
+        let spec = format!("file:{}", file.display());
+        assert_eq!(dashboard_session_token(Some(&spec)).as_deref(), Some("tok-from-file"));
+        assert_eq!(dashboard_session_token(Some("file:/nonexistent/token")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collector_timeout_is_an_error_not_an_empty_result() {
+        let child = Command::new("sleep").arg("5").spawn().unwrap();
+        let err = wait_with_timeout("sleep", child, 1).unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
     }
 
     #[test]
