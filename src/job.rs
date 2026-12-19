@@ -641,7 +641,7 @@ pub fn version_line() -> String {
     format!("errfix {VERSION}")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // tests chmod a fake /bin/sh runner; Windows has no such stub
 mod tests {
     use super::*;
     use crate::model::{dedupe, RawError, Severity};
