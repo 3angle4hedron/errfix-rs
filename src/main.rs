@@ -77,8 +77,8 @@ enum Cmd {
     GithubReport {
         /// Error id from `errfix scan`
         id: String,
-        /// Target repo as OWNER/NAME (default: $ERRFIX_GITHUB_REPO, config, git origin,
-        /// Hermes-cli-rs/Hermes-Agent-Rs)
+        /// Target repo as OWNER/NAME (default: $ERRFIX_GITHUB_REPO, config, then the repo
+        /// that owns the error's logger/plugin/source; see src/repomap.rs)
         #[arg(long)]
         repo: Option<String>,
         /// Build and print the sanitized issue body without calling GitHub

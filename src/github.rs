@@ -11,6 +11,7 @@
 
 use crate::model::ErrorEntry;
 use crate::paths::Roots;
+use crate::repomap::owning_repo;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::process::Command;
@@ -24,15 +25,6 @@ pub const LABELS: [(&str, &str, &str); 3] = [
 
 /// Default repository when no flag, env variable, config or git remote names one.
 pub const DEFAULT_REPO: &str = "Hermes-cli-rs/Hermes-Agent-Rs";
-
-/// Repository that owns a given error source. Plugin and config errors belong to the main
-/// Hermes app; every other source falls back to [`DEFAULT_REPO`].
-pub fn repo_for_source(source: &str) -> &'static str {
-    match source.trim().to_ascii_lowercase().as_str() {
-        "plugin" | "config" => "Hermes-cli-rs/Hermes-Agent-Rs",
-        _ => DEFAULT_REPO,
-    }
-}
 
 /// Identities to scrub from text: the local username and hostname.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -608,37 +600,43 @@ fn git_remote_repo() -> Option<String> {
     parse_github_remote(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// Resolve the target repo: `--repo` flag > `ERRFIX_GITHUB_REPO` > config
-/// (`<data>/config.json` `github_repo`) > git `origin` remote of the current directory >
-/// the repo owning `source` ([`repo_for_source`], default `Hermes-cli-rs/Hermes-Agent-Rs`).
-pub fn resolve_repo_for(source: &str, flag: Option<&str>, roots: &Roots) -> Result<String, String> {
+/// Resolve the target repo for one entry: `--repo` flag > `ERRFIX_GITHUB_REPO` > config
+/// (`<data>/config.json` `github_repo`) > the repo [`owning_repo`] names for the entry. The
+/// current directory's git remote is deliberately not consulted: running the CLI from inside
+/// any repo used to file every error against that repo.
+pub fn resolve_repo_for(
+    entry: &ErrorEntry,
+    flag: Option<&str>,
+    roots: &Roots,
+) -> Result<String, String> {
+    if let Some(r) = explicit_repo(flag, roots)? {
+        return Ok(r);
+    }
+    Ok(owning_repo(entry))
+}
+
+fn explicit_repo(flag: Option<&str>, roots: &Roots) -> Result<Option<String>, String> {
     if let Some(r) = flag.map(str::trim).filter(|s| !s.is_empty()) {
         validate_repo(r)?;
-        return Ok(r.to_string());
+        return Ok(Some(r.to_string()));
     }
     if let Ok(env_repo) = std::env::var("ERRFIX_GITHUB_REPO") {
         let env_repo = env_repo.trim();
         if !env_repo.is_empty() {
             validate_repo(env_repo)?;
-            return Ok(env_repo.to_string());
+            return Ok(Some(env_repo.to_string()));
         }
     }
-    if let Some(r) = read_config_repo(roots) {
-        return Ok(r);
-    }
-    // Plugin/config errors belong to the main Hermes app, not whichever repo the CLI runs in.
-    if matches!(source.trim().to_ascii_lowercase().as_str(), "plugin" | "config") {
-        return Ok(repo_for_source(source).to_string());
-    }
-    if let Some(r) = git_remote_repo() {
-        return Ok(r);
-    }
-    Ok(repo_for_source(source).to_string())
+    Ok(read_config_repo(roots))
 }
 
-/// Resolve with the default source (kept for embedders that do not know the entry's source).
+/// Resolve without an entry (embedders): explicit choice > git `origin` of the current
+/// directory > [`DEFAULT_REPO`].
 pub fn resolve_repo(flag: Option<&str>, roots: &Roots) -> Result<String, String> {
-    resolve_repo_for("", flag, roots)
+    if let Some(r) = explicit_repo(flag, roots)? {
+        return Ok(r);
+    }
+    Ok(git_remote_repo().unwrap_or_else(|| DEFAULT_REPO.to_string()))
 }
 
 fn run_gh(args: &[String]) -> Result<String, String> {
@@ -1003,7 +1001,7 @@ pub fn publish(
     roots: &Roots,
     ctx: &SanitizeContext,
 ) -> Result<GithubOutcome, String> {
-    let repo = resolve_repo_for(&entry.source, opts.repo.as_deref(), roots)?;
+    let repo = resolve_repo_for(entry, opts.repo.as_deref(), roots)?;
     let built = build_issue(entry, ctx);
     let labels: Vec<String> = LABELS.iter().map(|(n, _, _)| n.to_string()).collect();
     if opts.dry_run {
@@ -1185,9 +1183,6 @@ mod tests {
             Some("Hermes-cli-rs/errfix-rs")
         );
         assert_eq!(DEFAULT_REPO, "Hermes-cli-rs/Hermes-Agent-Rs");
-        assert_eq!(repo_for_source("plugin"), "Hermes-cli-rs/Hermes-Agent-Rs");
-        assert_eq!(repo_for_source("config"), "Hermes-cli-rs/Hermes-Agent-Rs");
-        assert_eq!(repo_for_source("gateway-log"), "Hermes-cli-rs/Hermes-Agent-Rs");
     }
 
     #[test]
@@ -1196,6 +1191,8 @@ mod tests {
         let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
         let mut e = entry();
         e.source = "plugin".into();
+        e.signature =
+            make_signature("plugin", Severity::Error, "plugin/hermes-crm", "failed to load");
         let ctx = SanitizeContext::new(Some("alice"), Some("workstation"));
         let out =
             publish(&e, &GithubOptions { repo: None, dry_run: false, offline: true }, &roots, &ctx)
@@ -1211,5 +1208,40 @@ mod tests {
         assert!(value["body"].as_str().unwrap().contains("errfix-signature:"));
         assert!(!value["body"].as_str().unwrap().contains("/home/alice"));
         assert_eq!(std::fs::read_dir(outbox_dir(&roots)).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn each_entry_files_against_its_owning_repo_not_the_cwd_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
+        let gateway = entry();
+        assert_eq!(
+            resolve_repo_for(&gateway, None, &roots).unwrap(),
+            "Hermes-cli-rs/guild-gateway-fixes"
+        );
+        let mut lobby = entry();
+        lobby.source = "plugin".into();
+        lobby.signature =
+            make_signature("plugin", Severity::Error, "plugin/lobby", "failed to load");
+        assert_eq!(resolve_repo_for(&lobby, None, &roots).unwrap(), "Hermes-cli-rs/lobby-hub-rs");
+        // An explicit --repo still wins; a bad one is refused, not silently remapped.
+        assert_eq!(
+            resolve_repo_for(&lobby, Some("Hermes-cli-rs/errfix-rs"), &roots).unwrap(),
+            "Hermes-cli-rs/errfix-rs"
+        );
+        assert!(resolve_repo_for(&lobby, Some("nope"), &roots).is_err());
+    }
+
+    #[test]
+    fn config_file_repo_overrides_the_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
+        std::fs::create_dir_all(&roots.data).unwrap();
+        std::fs::write(
+            roots.data.join("config.json"),
+            r#"{"github_repo":"Hermes-cli-rs/errfix-rs"}"#,
+        )
+        .unwrap();
+        assert_eq!(resolve_repo_for(&entry(), None, &roots).unwrap(), "Hermes-cli-rs/errfix-rs");
     }
 }
