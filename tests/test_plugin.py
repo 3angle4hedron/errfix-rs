@@ -40,7 +40,7 @@ def _fake_binary(tmp: Path) -> Path:
         "    payload.update({'errors': [{'id': 'e000000000001', 'severity': 'error', 'source': 'gateway-log', 'occurrences': 2, 'title': 'demo failure', 'fastpath': 'unknown-config-key'}], 'sources': [{'name': 'gateway-log', 'ok': True, 'detail': 'read 3 line(s)'}], 'generated_at': 'now'})\n"
         "if sys.argv[1:2] == ['report']:\n"
         "    payload.update({'id': sys.argv[2], 'severity': 'error', 'source': 'gateway-log', 'occurrences': 2, 'title': 'demo failure', 'signature': 'gateway-log:error:demo', 'detail': 'trace line', 'github_issue_url': 'https://github.com/Hermes-cli-rs/errfix-rs/issues/77', 'fastpath_detail': {'id': 'unknown-config-key', 'automatic': True, 'remedy': 'comment the key'}})\n"
-        "if sys.argv[1:2] == ['github-report']:\n"
+        "if sys.argv[1:2] == ['report-github']:\n"
         "    __h = 'a' * 64\n"
         "    __dry = '--dry-run' in sys.argv\n"
         "    payload.update({'action': 'dry-run' if __dry else 'created', 'repo': 'Hermes-cli-rs/errfix-rs', 'issue_url': '' if __dry else 'https://github.com/Hermes-cli-rs/errfix-rs/issues/77', 'issue_number': None if __dry else 77, 'signature_sha256': __h, 'title': 'errfix: demo failure', 'body': '<!-- errfix-signature: ' + __h + ' -->\\n## errfix error report\\n~/.hermes/config.yaml <email> <redacted> <user> <host>', 'dry_run': __dry, 'labels': ['bug', 'errfix', 'auto-fix'], 'labels_created': []})\n"
@@ -119,7 +119,7 @@ class LogicTests(unittest.TestCase):
         self.assertTrue(dry["ok"])
         self.assertEqual(
             dry["data"]["argv"],
-            ["github-report", "e000000000001", "--dry-run", "--json"],
+            ["report-github", "e000000000001", "--dry-run", "--json"],
         )
         out = self.logic.format_github(dry)
         self.assertIn("dry-run", out)
@@ -129,7 +129,7 @@ class LogicTests(unittest.TestCase):
         rep = self.logic.github("e000000000001", repo="Hermes-cli-rs/errfix-rs")
         self.assertEqual(
             rep["data"]["argv"],
-            ["github-report", "e000000000001", "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
+            ["report-github", "e000000000001", "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
         )
         self.assertIn(
             "created issue https://github.com/Hermes-cli-rs/errfix-rs/issues/77",

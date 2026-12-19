@@ -219,7 +219,7 @@ def github(error_id: str, repo: str | None = None, dry_run: bool = False) -> dic
     """Report one error to GitHub as a sanitized issue (or comment on the same signature)."""
     if not valid_id(error_id):
         return {"ok": False, "error": f"invalid error id: {error_id!r}"}
-    args = ["github-report", error_id]
+    args = ["report-github", error_id]
     if repo not in (None, ""):
         args.extend(["--repo", str(repo)])
     if dry_run:
@@ -230,15 +230,20 @@ def github(error_id: str, repo: str | None = None, dry_run: bool = False) -> dic
 
 def format_github(result: dict[str, Any]) -> str:
     if not result.get("ok"):
-        return f"errfix github-report failed: {result.get('error')}" + (
+        return f"errfix report-github failed: {result.get('error')}" + (
             f"\n{result['hint']}" if result.get("hint") else ""
         )
     d = result["data"]
     action = d.get("action", "")
     if d.get("dry_run") or action == "dry-run":
         return (
-            f"errfix github-report dry-run · repo {d.get('repo')} · {d.get('title')}\n"
+            f"errfix report-github dry-run · repo {d.get('repo')} · {d.get('title')}\n"
             f"signature: {d.get('signature_sha256')}\n{d.get('body') or ''}"
+        )
+    if action == "queued":
+        return (
+            f"queued in local outbox {d.get('outbox_path') or d.get('issue_url')} "
+            f"(signature {d.get('signature_sha256')}) — run `errfix outbox --flush` when online"
         )
     if action == "commented":
         return (

@@ -67,8 +67,10 @@ errfix fix --all --yes         # every open error
 errfix fix --status            # reconcile running jobs, show job table
 errfix fastpaths               # list known fast paths (id, auto/manual, remedy)
 errfix resolve <id> --note "…" # mark resolved by hand
-errfix github-report <id> --dry-run --json          # sanitized GitHub issue body, no gh call
-errfix github-report <id> [--repo owner/name]        # create issue, or comment on same signature
+errfix report-github <id> --dry-run --json          # sanitized GitHub issue body, no gh call
+errfix report-github <id> [--repo owner/name]        # create issue, or comment on same signature
+errfix report-github <id> --offline                  # queue in the local outbox (no network)
+errfix outbox [--flush] [--json]                     # list or send queued reports
 ```
 
 Exit codes: `0` ok, `1` runtime error, `2` unknown id / usage, `4` confirmation required
@@ -99,6 +101,7 @@ newer occurrences appear.
 - `~/.local/share/errfix/jobs.json` — fix jobs (atomic, mode 0600)
 - `~/.local/share/errfix/jobs/<job-id>/` — `SPEC.md` + `agent.log` (+ `RESULT.json` from the agent)
 - `~/.local/share/errfix/backups/` — `config.yaml.bak-errfix-<ts>` before every fast-path edit
+- `~/.local/share/errfix/outbox/` — GitHub reports queued while offline
 
 `ERRFIX_HOME` overrides the data dir and `HOME` overrides the user home (used by tests).
 
@@ -122,8 +125,9 @@ recorded as `needs-human` with the exact command.
 
 ## Report to GitHub
 
-`errfix github-report <id> [--repo owner/name] [--json] [--dry-run]` builds a sanitized issue
-body from one error report and publishes it through the authenticated `gh` CLI:
+`errfix report-github <id> [--repo owner/name] [--json] [--dry-run] [--offline]` (alias
+`github-report`) builds a sanitized issue body from one error report and publishes it through
+the authenticated `gh` CLI (keyring login or `GITHUB_TOKEN` in the profile env):
 
 - **Sanitized.** `/home/<user>` and `/Users/<user>` become `~`; machine dirs (`/tmp`, `/var`,
   `/mnt`, …) become `<path>`; the local username/hostname become `<user>`/`<host>`; emails
@@ -131,13 +135,17 @@ body from one error report and publishes it through the authenticated `gh` CLI:
   `<redacted>`. The body keeps the errfix id, source, severity, signature, occurrence window,
   command, versions and a redacted message excerpt.
 - **Deduplicated by signature.** The body carries `<!-- errfix-signature: <sha256> -->`
-  (SHA-256 of the normalized error signature). `github-report` searches open issues labelled
+  (SHA-256 of the normalized error signature). `report-github` searches open issues labelled
   `errfix`; a match gets a comment with the new occurrence count and date instead of a new
   issue.
 - **Labels.** Created issues get `bug`, `errfix`, `auto-fix`; missing labels are created first.
 - **Repo.** `--repo` > `ERRFIX_GITHUB_REPO` > `github_repo` in
-  `~/.local/share/errfix/config.json` > the current checkout's `origin` remote >
-  `Hermes-cli-rs/errfix-rs`.
+  `~/.local/share/errfix/config.json` > `Hermes-cli-rs/Hermes-Agent-Rs` for `plugin`/`config`
+  errors > the current checkout's `origin` remote > `Hermes-cli-rs/Hermes-Agent-Rs`.
+- **Offline outbox.** When `--offline` / `ERRFIX_OFFLINE=1` is set, or `gh` fails with a
+  network error, the report is written to `~/.local/share/errfix/outbox/<signature>.json`
+  (`action: queued`). `errfix outbox --flush` sends queued reports when online; publishing a
+  new report also drains the outbox best-effort.
 - **Recorded.** The issue URL is stored on the error as `github_issue_url` and appears in
   `errfix report <id> --json` and the plugin report text.
 

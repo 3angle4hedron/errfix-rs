@@ -63,6 +63,17 @@ function ErrFixPage() {
     }).catch(e => setErr(String((e && e.message) || e))).then(() => setBusy(false))
   }
 
+  function github(id) {
+    if (!pluginCtx) return
+    setBusy(true); setErr('')
+    pluginCtx.rest('github', { method: 'POST', body: { id } }).then(d => {
+      if (d && d.action === 'queued') setNote('queued in local outbox — ' + (d.outbox_path || d.issue_url || ''))
+      else if (d && d.action === 'commented') setNote('commented on existing issue ' + (d.issue_url || ''))
+      else setNote('created GitHub issue ' + ((d && d.issue_url) || ''))
+      return pluginCtx.rest('errors').then(setScan)
+    }).catch(e => setErr(String((e && e.message) || e))).then(() => setBusy(false))
+  }
+
   const errors = (scan && scan.errors) || []
   return jsxs('div', { style: { padding: 18, maxWidth: 1100, margin: '0 auto', color: 'inherit' }, children: [
     jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }, children: [
@@ -87,6 +98,7 @@ function ErrFixPage() {
           e.fastpath
             ? jsx('span', { style: { fontSize: 11, padding: '2px 7px', borderRadius: 999, background: '#1f3a2a', color: '#86efac' }, children: 'fastpath' })
             : jsx('span', { style: { fontSize: 11, padding: '2px 7px', borderRadius: 999, background: '#2b2a44', color: '#c7d2fe' }, children: 'agent' }),
+          jsx('button', { style: btnAlt, disabled: busy, onClick: ev => { ev.stopPropagation(); github(e.id) }, title: 'Report to GitHub (labels bug, errfix, auto-fix)', children: 'GitHub' }),
           jsx('button', { style: btn, disabled: busy, onClick: ev => { ev.stopPropagation(); fix({ id: e.id }) }, children: 'Fix' })
         ]
       }, e.id))
@@ -97,6 +109,7 @@ function ErrFixPage() {
         jsx('span', { style: { ...mono, opacity: 0.65 }, children: detail.id }),
         jsx('span', { style: { flex: 1 } }),
         jsx('button', { style: btnAlt, onClick: () => fix({ id: detail.id, dry_run: true }), children: 'Dry run' }),
+        jsx('button', { style: btnAlt, disabled: busy, onClick: () => github(detail.id), children: 'Report to GitHub' }),
         jsx('button', { style: btn, onClick: () => fix({ id: detail.id }), children: 'Fix' })
       ] }),
       jsx('div', { style: { ...mono, opacity: 0.75, marginBottom: 8 }, children: detail.source + ' · ' + detail.severity + ' · ' + detail.occurrences + 'x · first ' + (detail.time || '?') + ' · last ' + (detail.last_seen || '?') }),

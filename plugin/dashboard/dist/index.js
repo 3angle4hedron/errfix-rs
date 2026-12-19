@@ -73,6 +73,23 @@
         .then(function () { setBusy(false); });
     }
 
+    function github(id) {
+      setBusy(true); setErr("");
+      api("/github", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id }) })
+        .then(function (d) {
+          if (d && d.action === "queued") {
+            setNote("queued in local outbox — " + (d.outbox_path || d.issue_url || ""));
+          } else if (d && d.action === "commented") {
+            setNote("commented on existing issue " + (d.issue_url || ""));
+          } else {
+            setNote("created GitHub issue " + (d && d.issue_url ? d.issue_url : ""));
+          }
+          return api("/errors").then(function (s) { setScan(s); });
+        })
+        .catch(function (e) { setErr(String(e.message || e)); })
+        .then(function () { setBusy(false); });
+    }
+
     var errors = (scan && scan.errors) || [];
     return h("div", { style: { padding: 18, maxWidth: 1100, margin: "0 auto" } },
       h("div", { style: { display: "flex", alignItems: "center", gap: 12, marginBottom: 14 } },
@@ -95,6 +112,7 @@
             h("span", { style: { ...mono, opacity: 0.65 } }, e.source + " · " + e.occurrences + "x"),
             e.fastpath ? h("span", { style: { fontSize: 11, padding: "2px 7px", borderRadius: 999, background: "#1f3a2a", color: "#86efac" } }, "fastpath")
               : h("span", { style: { fontSize: 11, padding: "2px 7px", borderRadius: 999, background: "#2b2a44", color: "#c7d2fe" } }, "agent"),
+            h("button", { style: btnAlt, onClick: function (ev) { ev.stopPropagation(); github(e.id); }, disabled: busy, title: "Report to GitHub (labels bug, errfix, auto-fix)" }, "GitHub"),
             h("button", { style: btn, onClick: function (ev) { ev.stopPropagation(); fix({ id: e.id }); }, disabled: busy }, "Fix")
           );
         })
@@ -105,6 +123,7 @@
           h("span", { style: { ...mono, opacity: 0.65 } }, detail.id),
           h("span", { style: { flex: 1 } }),
           h("button", { style: btnAlt, onClick: function () { fix({ id: detail.id, dry_run: true }); } }, "Dry run"),
+          h("button", { style: btnAlt, onClick: function () { github(detail.id); }, disabled: busy }, "Report to GitHub"),
           h("button", { style: btn, onClick: function () { fix({ id: detail.id }); } }, "Fix")
         ),
         h("div", { style: { ...mono, opacity: 0.75, marginBottom: 8 } }, detail.source + " · " + detail.severity + " · " + detail.occurrences + "x · first " + (detail.time || "?") + " · last " + (detail.last_seen || "?")),

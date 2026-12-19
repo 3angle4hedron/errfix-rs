@@ -73,17 +73,29 @@ enum Cmd {
         json: bool,
     },
     /// Report an error as a sanitized GitHub issue (or comment on the matching open issue)
-    #[command(name = "github-report")]
+    #[command(name = "report-github", visible_alias = "github-report")]
     GithubReport {
         /// Error id from `errfix scan`
         id: String,
         /// Target repo as OWNER/NAME (default: $ERRFIX_GITHUB_REPO, config, git origin,
-        /// Hermes-cli-rs/errfix-rs)
+        /// Hermes-cli-rs/Hermes-Agent-Rs)
         #[arg(long)]
         repo: Option<String>,
         /// Build and print the sanitized issue body without calling GitHub
         #[arg(long)]
         dry_run: bool,
+        /// Queue the report in the local outbox instead of calling GitHub
+        #[arg(long)]
+        offline: bool,
+        /// JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show or flush reports queued in the local outbox while offline
+    Outbox {
+        /// Send every queued report to GitHub now
+        #[arg(long)]
+        flush: bool,
         /// JSON output
         #[arg(long)]
         json: bool,
@@ -200,15 +212,15 @@ fn run(cli: Cli, roots: &Roots) -> Result<u8, (u8, String)> {
             }
             Ok(0)
         }
-        Cmd::GithubReport { id, repo, dry_run, json } => {
+        Cmd::GithubReport { id, repo, dry_run, offline, json } => {
             let mut store = ReportStore::load(roots);
             let Some(entry) = store.get(&id).cloned() else {
                 return Err((2, format!("unknown error id: {id} (run `errfix scan` first)")));
             };
             let ctx = SanitizeContext::from_env();
-            let opts = GithubOptions { repo, dry_run };
+            let opts = GithubOptions { repo, dry_run, offline };
             let outcome = github::publish(&entry, &opts, roots, &ctx).map_err(|e| (1, e))?;
-            if !dry_run {
+            if !dry_run && outcome.action != "queued" {
                 let url = outcome.issue_url.trim_end_matches('/').to_string();
                 if !url.is_empty() {
                     if let Some(e) = store.errors.iter_mut().find(|e| e.id == id) {
@@ -224,8 +236,13 @@ fn run(cli: Cli, roots: &Roots) -> Result<u8, (u8, String)> {
                 );
             } else if dry_run {
                 println!(
-                    "errfix github-report --dry-run · repo {} · {}\n{}",
+                    "errfix report-github --dry-run · repo {} · {}\n{}",
                     outcome.repo, outcome.title, outcome.body
+                );
+            } else if outcome.action == "queued" {
+                println!(
+                    "queued in local outbox {} (run `errfix outbox --flush` when online)",
+                    outcome.issue_url
                 );
             } else if outcome.action == "commented" {
                 println!(
@@ -236,6 +253,49 @@ fn run(cli: Cli, roots: &Roots) -> Result<u8, (u8, String)> {
                 println!("{}", outcome.issue_url);
             }
             Ok(0)
+        }
+        Cmd::Outbox { flush, json } => {
+            let dir = github::outbox_dir(roots);
+            let queued: Vec<String> = std::fs::read_dir(&dir)
+                .map(|rd| {
+                    rd.filter_map(|e| e.ok())
+                        .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("json"))
+                        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !flush {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({"outbox": dir, "queued": queued}))
+                            .unwrap_or_else(|_| "{}".into())
+                    );
+                } else if queued.is_empty() {
+                    println!("outbox empty ({})", dir.display());
+                } else {
+                    println!("{} queued report(s) in {}:", queued.len(), dir.display());
+                    for f in &queued {
+                        println!("  {f}");
+                    }
+                }
+                return Ok(0);
+            }
+            let res = github::flush_outbox(roots);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".into()));
+            } else {
+                println!(
+                    "outbox flush: sent {}, remaining {}, errors {}",
+                    res.sent,
+                    res.remaining,
+                    res.errors.len()
+                );
+                for e in &res.errors {
+                    println!("  {e}");
+                }
+            }
+            Ok(if res.remaining == 0 { 0 } else { 1 })
         }
         Cmd::Resolve { id, note } => {
             let mut store = ReportStore::load(roots);

@@ -23,7 +23,16 @@ pub const LABELS: [(&str, &str, &str); 3] = [
 ];
 
 /// Default repository when no flag, env variable, config or git remote names one.
-pub const DEFAULT_REPO: &str = "Hermes-cli-rs/errfix-rs";
+pub const DEFAULT_REPO: &str = "Hermes-cli-rs/Hermes-Agent-Rs";
+
+/// Repository that owns a given error source. Plugin and config errors belong to the main
+/// Hermes app; every other source falls back to [`DEFAULT_REPO`].
+pub fn repo_for_source(source: &str) -> &'static str {
+    match source.trim().to_ascii_lowercase().as_str() {
+        "plugin" | "config" => "Hermes-cli-rs/Hermes-Agent-Rs",
+        _ => DEFAULT_REPO,
+    }
+}
 
 /// Identities to scrub from text: the local username and hostname.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -513,7 +522,7 @@ pub fn build_issue(entry: &ErrorEntry, ctx: &SanitizeContext) -> BuiltReport {
 - **occurrences:** {occ} (first seen `{time}`, last seen `{last_seen}`)\n\
 - **signature:** `{sig}`\n\
 - **command:** `errfix report {id}`\n\
-- **report to GitHub:** `errfix github-report {id}`\n\
+- **report to GitHub:** `errfix report-github {id}`\n\
 - **versions:** errfix {version}, {os}\n\n\
 ### Redacted message excerpt\n\n```text\n{excerpt}\n```\n",
         marker = signature_marker(&hash),
@@ -601,8 +610,8 @@ fn git_remote_repo() -> Option<String> {
 
 /// Resolve the target repo: `--repo` flag > `ERRFIX_GITHUB_REPO` > config
 /// (`<data>/config.json` `github_repo`) > git `origin` remote of the current directory >
-/// `Hermes-cli-rs/errfix-rs`.
-pub fn resolve_repo(flag: Option<&str>, roots: &Roots) -> Result<String, String> {
+/// the repo owning `source` ([`repo_for_source`], default `Hermes-cli-rs/Hermes-Agent-Rs`).
+pub fn resolve_repo_for(source: &str, flag: Option<&str>, roots: &Roots) -> Result<String, String> {
     if let Some(r) = flag.map(str::trim).filter(|s| !s.is_empty()) {
         validate_repo(r)?;
         return Ok(r.to_string());
@@ -617,10 +626,19 @@ pub fn resolve_repo(flag: Option<&str>, roots: &Roots) -> Result<String, String>
     if let Some(r) = read_config_repo(roots) {
         return Ok(r);
     }
+    // Plugin/config errors belong to the main Hermes app, not whichever repo the CLI runs in.
+    if matches!(source.trim().to_ascii_lowercase().as_str(), "plugin" | "config") {
+        return Ok(repo_for_source(source).to_string());
+    }
     if let Some(r) = git_remote_repo() {
         return Ok(r);
     }
-    Ok(DEFAULT_REPO.to_string())
+    Ok(repo_for_source(source).to_string())
+}
+
+/// Resolve with the default source (kept for embedders that do not know the entry's source).
+pub fn resolve_repo(flag: Option<&str>, roots: &Roots) -> Result<String, String> {
+    resolve_repo_for("", flag, roots)
 }
 
 fn run_gh(args: &[String]) -> Result<String, String> {
@@ -723,13 +741,15 @@ pub fn ensure_labels(repo: &str) -> Result<Vec<String>, String> {
     Ok(created)
 }
 
-/// Options for `errfix github-report`.
+/// Options for `errfix report-github`.
 #[derive(Clone, Debug, Default)]
 pub struct GithubOptions {
     /// Explicit repo (`OWNER/NAME`); resolved when `None`.
     pub repo: Option<String>,
     /// Build and print the payload without touching GitHub.
     pub dry_run: bool,
+    /// Queue the report in the local outbox instead of calling GitHub.
+    pub offline: bool,
 }
 
 /// What `github-report` did.
@@ -755,74 +775,111 @@ pub struct GithubOutcome {
     pub dry_run: bool,
     /// Labels created during this call.
     pub labels_created: Vec<String>,
+    /// Local outbox file when the report was queued offline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outbox_path: Option<String>,
 }
 
-fn write_temp_body(roots: &Roots, body: &str) -> Result<std::path::PathBuf, String> {
-    let dir = &roots.data;
-    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    let path = dir.join(format!("github-body-{}.md", std::process::id()));
-    crate::store::write_atomic(&path, body.as_bytes(), 0o600)
+/// Directory holding reports queued while GitHub was unreachable.
+pub fn outbox_dir(roots: &Roots) -> std::path::PathBuf {
+    roots.data.join("outbox")
+}
+
+/// True when a `gh` error looks like a network/offline error or a missing binary.
+fn looks_offline(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    [
+        "could not resolve host",
+        "no such host",
+        "error connecting",
+        "dial tcp",
+        "network is unreachable",
+        "connection refused",
+        "connection timed out",
+        "i/o timeout",
+        "tls handshake",
+        "run gh: no such file",
+        "temporary failure in name resolution",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+/// Write one report to the local outbox; returns the file path.
+pub fn queue_outbox(
+    roots: &Roots,
+    entry: &ErrorEntry,
+    repo: &str,
+    built: &BuiltReport,
+) -> Result<std::path::PathBuf, String> {
+    let dir = outbox_dir(roots);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let path = dir.join(format!("{}.json", built.signature_sha256));
+    let payload = serde_json::json!({
+        "repo": repo,
+        "title": built.title,
+        "body": built.body,
+        "signature_sha256": built.signature_sha256,
+        "labels": LABELS.iter().map(|(n, _, _)| *n).collect::<Vec<_>>(),
+        "error_id": entry.id,
+        "queued_at": chrono::Utc::now().to_rfc3339(),
+    });
+    let text = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    crate::store::write_atomic(&path, text.as_bytes(), 0o600)
         .map_err(|e| format!("write {}: {e}", path.display()))?;
     Ok(path)
 }
 
-/// Publish the report: comment on an existing issue with the same signature, else create a
-/// new issue with labels `bug`, `errfix`, `auto-fix`.
-pub fn publish(
-    entry: &ErrorEntry,
-    opts: &GithubOptions,
+/// Send one built report to GitHub (comment on the same signature, else create the issue).
+fn send_built(
+    repo: &str,
+    built: &BuiltReport,
+    entry: Option<&ErrorEntry>,
     roots: &Roots,
-    ctx: &SanitizeContext,
 ) -> Result<GithubOutcome, String> {
-    let repo = resolve_repo(opts.repo.as_deref(), roots)?;
-    let built = build_issue(entry, ctx);
     let labels: Vec<String> = LABELS.iter().map(|(n, _, _)| n.to_string()).collect();
-    if opts.dry_run {
-        return Ok(GithubOutcome {
-            repo,
-            signature_sha256: built.signature_sha256,
-            action: "dry-run".into(),
-            issue_url: String::new(),
-            issue_number: None,
-            labels,
-            title: built.title,
-            body: built.body,
-            dry_run: true,
-            labels_created: Vec::new(),
-        });
-    }
-    if let Some(existing) = find_existing_issue(&repo, &built.signature_sha256)? {
-        let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        let comment = build_comment(entry, &built, &date);
+    if let Some(existing) = find_existing_issue(repo, &built.signature_sha256)? {
+        let comment = match entry {
+            Some(e) => {
+                let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+                build_comment(e, built, &date)
+            }
+            None => format!(
+                "{}\nRepeated report from the errfix outbox.\n\n```text\n{}\n```\n",
+                signature_marker(&built.signature_sha256),
+                truncate(&built.excerpt, 1500)
+            ),
+        };
         run_gh(&[
             "issue".into(),
             "comment".into(),
             existing.number.to_string(),
             "-R".into(),
-            repo.clone(),
+            repo.to_string(),
             "--body".into(),
             comment,
         ])?;
         return Ok(GithubOutcome {
-            repo,
-            signature_sha256: built.signature_sha256,
+            repo: repo.to_string(),
+            signature_sha256: built.signature_sha256.clone(),
             action: "commented".into(),
             issue_url: existing.url,
             issue_number: Some(existing.number),
             labels,
-            title: built.title,
-            body: built.body,
+            title: built.title.clone(),
+            body: built.body.clone(),
             dry_run: false,
             labels_created: Vec::new(),
+            outbox_path: None,
         });
     }
-    let labels_created = ensure_labels(&repo)?;
+    let labels_created = ensure_labels(repo)?;
     let body_path = write_temp_body(roots, &built.body)?;
     let mut args: Vec<String> = vec![
         "issue".into(),
         "create".into(),
         "-R".into(),
-        repo.clone(),
+        repo.to_string(),
         "--title".into(),
         built.title.clone(),
         "--body-file".into(),
@@ -843,17 +900,169 @@ pub fn publish(
         .to_string();
     let number = url.rsplit('/').next().and_then(|s| s.parse::<u64>().ok());
     Ok(GithubOutcome {
-        repo,
-        signature_sha256: built.signature_sha256,
+        repo: repo.to_string(),
+        signature_sha256: built.signature_sha256.clone(),
         action: "created".into(),
         issue_url: url,
         issue_number: number,
         labels,
-        title: built.title,
-        body: built.body,
+        title: built.title.clone(),
+        body: built.body.clone(),
         dry_run: false,
         labels_created,
+        outbox_path: None,
     })
+}
+
+/// Result of flushing the local outbox.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct OutboxFlush {
+    /// Reports sent (created or commented).
+    pub sent: usize,
+    /// Reports left in the outbox after this attempt.
+    pub remaining: usize,
+    /// Per-file errors (file name + message).
+    pub errors: Vec<String>,
+}
+
+/// Try to send every report queued in the local outbox; files that still fail stay queued.
+pub fn flush_outbox(roots: &Roots) -> OutboxFlush {
+    let dir = outbox_dir(roots);
+    let mut result = OutboxFlush::default();
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return result;
+    };
+    let mut files: Vec<std::path::PathBuf> =
+        read.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    files.sort();
+    for path in files {
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                result.errors.push(format!("{}: {e}", path.display()));
+                result.remaining += 1;
+                continue;
+            }
+        };
+        let value: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(e) => {
+                result.errors.push(format!("{}: bad JSON: {e}", path.display()));
+                result.remaining += 1;
+                continue;
+            }
+        };
+        let repo = value.get("repo").and_then(|v| v.as_str()).unwrap_or("");
+        let built = BuiltReport {
+            title: value.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            body: value.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            signature_sha256: value
+                .get("signature_sha256")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            excerpt: value.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        };
+        if validate_repo(repo).is_err() || built.signature_sha256.is_empty() {
+            result.errors.push(format!("{}: invalid queued report", path.display()));
+            result.remaining += 1;
+            continue;
+        }
+        match send_built(repo, &built, None, roots) {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&path);
+                result.sent += 1;
+            }
+            Err(e) => {
+                result.errors.push(format!("{}: {e}", path.display()));
+                result.remaining += 1;
+            }
+        }
+    }
+    result
+}
+
+fn write_temp_body(roots: &Roots, body: &str) -> Result<std::path::PathBuf, String> {
+    let dir = &roots.data;
+    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let path = dir.join(format!("github-body-{}.md", std::process::id()));
+    crate::store::write_atomic(&path, body.as_bytes(), 0o600)
+        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Publish the report: comment on an existing issue with the same signature, else create a
+/// new issue with labels `bug`, `errfix`, `auto-fix`. When GitHub is unreachable (or `--offline`
+/// is set) the report is queued in `<data>/outbox/` instead of failing.
+pub fn publish(
+    entry: &ErrorEntry,
+    opts: &GithubOptions,
+    roots: &Roots,
+    ctx: &SanitizeContext,
+) -> Result<GithubOutcome, String> {
+    let repo = resolve_repo_for(&entry.source, opts.repo.as_deref(), roots)?;
+    let built = build_issue(entry, ctx);
+    let labels: Vec<String> = LABELS.iter().map(|(n, _, _)| n.to_string()).collect();
+    if opts.dry_run {
+        return Ok(GithubOutcome {
+            repo,
+            signature_sha256: built.signature_sha256,
+            action: "dry-run".into(),
+            issue_url: String::new(),
+            issue_number: None,
+            labels,
+            title: built.title,
+            body: built.body,
+            dry_run: true,
+            labels_created: Vec::new(),
+            outbox_path: None,
+        });
+    }
+    if opts.offline
+        || std::env::var("ERRFIX_OFFLINE").is_ok_and(|v| {
+            !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "false" | "no" | "off")
+        })
+    {
+        let path = queue_outbox(roots, entry, &repo, &built)?;
+        return Ok(GithubOutcome {
+            repo,
+            signature_sha256: built.signature_sha256,
+            action: "queued".into(),
+            issue_url: path.display().to_string(),
+            issue_number: None,
+            labels,
+            title: built.title,
+            body: built.body,
+            dry_run: false,
+            labels_created: Vec::new(),
+            outbox_path: Some(path.display().to_string()),
+        });
+    }
+    // Best-effort: drain older queued reports before sending this one.
+    let _ = flush_outbox(roots);
+    match send_built(&repo, &built, Some(entry), roots) {
+        Ok(outcome) => Ok(outcome),
+        Err(e) if looks_offline(&e) => {
+            let path = queue_outbox(roots, entry, &repo, &built)?;
+            Ok(GithubOutcome {
+                repo,
+                signature_sha256: built.signature_sha256,
+                action: "queued".into(),
+                issue_url: path.display().to_string(),
+                issue_number: None,
+                labels,
+                title: built.title,
+                body: built.body,
+                dry_run: false,
+                labels_created: Vec::new(),
+                outbox_path: Some(path.display().to_string()),
+            })
+        }
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(test)]
@@ -945,7 +1154,11 @@ mod tests {
         let ctx = SanitizeContext::new(Some("alice"), Some("workstation"));
         let out = publish(
             &e,
-            &GithubOptions { repo: Some("Hermes-cli-rs/errfix-rs".into()), dry_run: true },
+            &GithubOptions {
+                repo: Some("Hermes-cli-rs/errfix-rs".into()),
+                dry_run: true,
+                offline: false,
+            },
             &roots,
             &ctx,
         )
@@ -971,5 +1184,32 @@ mod tests {
             parse_github_remote("https://github.com/Hermes-cli-rs/errfix-rs").as_deref(),
             Some("Hermes-cli-rs/errfix-rs")
         );
+        assert_eq!(DEFAULT_REPO, "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(repo_for_source("plugin"), "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(repo_for_source("config"), "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(repo_for_source("gateway-log"), "Hermes-cli-rs/Hermes-Agent-Rs");
+    }
+
+    #[test]
+    fn offline_report_is_queued_in_outbox_without_gh() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
+        let mut e = entry();
+        e.source = "plugin".into();
+        let ctx = SanitizeContext::new(Some("alice"), Some("workstation"));
+        let out =
+            publish(&e, &GithubOptions { repo: None, dry_run: false, offline: true }, &roots, &ctx)
+                .unwrap();
+        assert_eq!(out.action, "queued");
+        assert_eq!(out.repo, "Hermes-cli-rs/Hermes-Agent-Rs");
+        let path = out.outbox_path.clone().unwrap();
+        assert!(std::path::Path::new(&path).is_file(), "{path}");
+        let value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["repo"], "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(value["labels"], serde_json::json!(["bug", "errfix", "auto-fix"]));
+        assert!(value["body"].as_str().unwrap().contains("errfix-signature:"));
+        assert!(!value["body"].as_str().unwrap().contains("/home/alice"));
+        assert_eq!(std::fs::read_dir(outbox_dir(&roots)).unwrap().count(), 1);
     }
 }

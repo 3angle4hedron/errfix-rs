@@ -1,3 +1,14 @@
+# errfix-rs 0.2.0
+
+Report-to-GitHub for every Hermes version.
+
+- `errfix report-github <id> [--repo owner/name] [--dry-run] [--offline] [--json]` creates a
+  sanitized GitHub issue (labels `bug`, `errfix`, `auto-fix`) in the owning repo, dedupes by
+  signature, scrubs paths/users/hosts/emails/tokens, and queues offline reports in
+  `~/.local/share/errfix/outbox/` (`errfix outbox --flush`).
+- **Report to GitHub** button in the OG plugin dashboard page, desktop page, `/errors github`,
+  and the Rust Hermes Report errors screen.
+
 # errfix-rs 0.1.0
 
 Report errors for Hermes and fix them.

@@ -442,3 +442,49 @@ fn github_report_creates_issue_then_comments_on_same_signature() {
     assert!(!log2.contains("issue create"), "{log2}");
     assert!(!log2.contains("label create"), "{log2}");
 }
+
+#[test]
+fn report_github_defaults_repo_queues_offline_and_keeps_alias() {
+    let (s, gh_bin, log) = scratch_with_gh();
+    s.write_gateway_log(PRIVATE_LOG);
+    let scan = run_gh_cmd(&s, &gh_bin, &log, &["scan", "--offline", "--json"], &[]);
+    let v: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    let id = v["errors"][0]["id"].as_str().unwrap().to_string();
+
+    // `report-github --offline` queues the sanitized report locally and never calls gh.
+    let q = run_gh_cmd(
+        &s,
+        &gh_bin,
+        &log,
+        &["report-github", &id, "--offline", "--json"],
+        &[("ERRFIX_GITHUB_REPO", "Hermes-cli-rs/Hermes-Agent-Rs")],
+    );
+    assert!(q.status.success(), "{}", String::from_utf8_lossy(&q.stderr));
+    let qv: Value = serde_json::from_slice(&q.stdout).unwrap();
+    assert_eq!(qv["action"], "queued");
+    assert!(qv["outbox_path"].as_str().unwrap().contains("outbox"));
+    let queued_file = qv["outbox_path"].as_str().unwrap().to_string();
+    let body = fs::read_to_string(&queued_file).unwrap();
+    assert!(body.contains("errfix-signature:"));
+    assert!(body.contains("report-github"));
+    assert!(!body.contains("/home/alice"));
+    assert_eq!(fs::read_to_string(&log).unwrap().trim(), "");
+
+    // `errfix outbox --json` lists it.
+    let ob = run_gh_cmd(&s, &gh_bin, &log, &["outbox", "--json"], &[]);
+    assert!(ob.status.success());
+    let ov: Value = serde_json::from_slice(&ob.stdout).unwrap();
+    assert_eq!(ov["queued"].as_array().unwrap().len(), 1);
+
+    // The old name stays as an alias.
+    let alias = run_gh_cmd(
+        &s,
+        &gh_bin,
+        &log,
+        &["github-report", &id, "--dry-run", "--json"],
+        &[("ERRFIX_GITHUB_REPO", "Hermes-cli-rs/Hermes-Agent-Rs")],
+    );
+    assert!(alias.status.success(), "{}", String::from_utf8_lossy(&alias.stderr));
+    let av: Value = serde_json::from_slice(&alias.stdout).unwrap();
+    assert_eq!(av["action"], "dry-run");
+}

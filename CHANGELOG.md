@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-12-19
+
+- `errfix report-github <id>` (alias `github-report`): sanitized GitHub issue with labels
+  `bug`, `errfix`, `auto-fix`, signature dedupe (comments on the matching open issue), repo
+  mapping (`plugin`/`config` -> `Hermes-cli-rs/Hermes-Agent-Rs`, default Hermes-Agent-Rs),
+  `gh` keyring or `GITHUB_TOKEN` auth, and an offline outbox (`--offline`, `errfix outbox
+  [--flush]`) when GitHub is unreachable.
+- OG plugin dashboard/desktop pages and Rust Hermes Report errors screen gained a
+  **Report to GitHub** button per error (`/errors github <id>`, `POST /api/plugins/errfix/github`).
+
 ## 0.1.0
 
 - Initial release.
