@@ -34,6 +34,8 @@ pub enum Kind {
     ProfileWorkers,
     /// Plugin manifest has an unknown field the loader ignores.
     PluginManifestField,
+    /// Graceful restart waiting on live background work (status warning, not a failure).
+    RestartWaiting,
 }
 
 /// A detected known error with its remedy.
@@ -119,6 +121,12 @@ pub const CATALOG: &[(&str, &str, &str, &str)] = &[
         "Plugin manifest has an unknown field the loader ignores",
         "auto",
         "Comment out the unknown field block in the plugin's plugin.yaml (backup kept); the loader already ignores it and dashboard/manifest.json still carries it.",
+    ),
+    (
+        "restart-waiting",
+        "Graceful restart still waiting on live work (gateway keeps serving)",
+        "manual",
+        "Nothing is failing: the restart waits for the named background process or delegation, and the gateway serves meanwhile. Let it finish, stop that work (`/stop` in that session), or force a restart with `hermes gateway stop && hermes gateway start` (SIGTERM stops live work at once).",
     ),
 ];
 
@@ -323,6 +331,15 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             automatic: false,
             remedy: "Re-sign-in for ChatGPT live voice, or disable speech.voice.live in ~/.hermes/config.yaml, then restart the gateway.".to_string(),
             kind: Kind::LiveVoiceAuth,
+        });
+    }
+    if l.contains("restart still waiting after") {
+        return Some(FastPath {
+            id: "restart-waiting",
+            name: "Graceful restart still waiting on live work (gateway keeps serving)",
+            automatic: false,
+            remedy: "Nothing is failing: the restart waits for the named background process or delegation, and the gateway serves meanwhile. Let it finish, stop that work (`/stop` in that session), or force a restart with `hermes gateway stop && hermes gateway start` (SIGTERM stops live work at once).".to_string(),
+            kind: Kind::RestartWaiting,
         });
     }
     if l.contains("workers did not stop") || l.contains("ownership retained") {
@@ -898,6 +915,13 @@ mod tests {
             detect(&entry("x", "Profile workers did not stop; ownership retained")).unwrap().id,
             "profile-workers-retained"
         );
+        let fp = detect(&entry(
+            "Restart still waiting after 1800s; live work is NOT interrupted (only a forced restart stops it). Waiting on: process(session=agent:x, process_id=proc_1, pid=2)",
+            "Restart still waiting after 1800s; live work is NOT interrupted (only a forced restart stops it). Waiting on: delegation(session=local-1, delegation_id=deleg_1, pid=2)",
+        ))
+        .unwrap();
+        assert_eq!(fp.id, "restart-waiting");
+        assert!(!fp.automatic);
         assert!(detect(&entry("unrelated error", "something else broke")).is_none());
     }
 

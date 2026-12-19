@@ -9,6 +9,10 @@
   [--flush]`) when GitHub is unreachable.
 - OG plugin dashboard/desktop pages and Rust Hermes Report errors screen gained a
   **Report to GitHub** button per error (`/errors github <id>`, `POST /api/plugins/errfix/github`).
+- Known-error fast path `restart-waiting` (manual): the gateway's periodic "Restart still
+  waiting after Ns" WARNING is a by-design status line while a graceful restart waits on live
+  background work; it now records `needs-human` with the exact remedy instead of spawning an
+  agent job.
 
 ## 0.1.0
 

@@ -118,6 +118,7 @@ newer occurrences appear.
 | `live-voice-auth` | manual | re-sign-in for ChatGPT live voice or disable `speech.voice.live` |
 | `profile-workers-retained` | manual | `hermes gateway restart`, check the profile's stuck workers |
 | `plugin-manifest-field` | auto | comment out the unknown field block (e.g. `auto`) in `~/.hermes/plugins/<name>/plugin.yaml` when `dashboard/manifest.json` still carries it; backup + verify |
+| `restart-waiting` | manual | nothing failed: restart waits on the named process/delegation; finish or `/stop` it, or force with `hermes gateway stop && hermes gateway start` |
 
 `errfix fastpaths --json` lists them machine-readably. Auto paths only edit `config.yaml`
 (backed up first) and verify by re-reading the file; manual paths never touch files and are
