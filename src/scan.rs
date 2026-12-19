@@ -415,7 +415,12 @@ pub fn parse_journal(text: &str) -> Vec<RawError> {
         }
     }
     let joined = payload.join("\n");
-    parse_level_log(&joined, "journal")
+    // `agent.tool_executor` warnings are Hermes' own agent-loop notices that a tool call
+    // returned an error (nonzero exit, missing skill, timeout); they are not host faults, and
+    // searching their text made errfix's own repair jobs feed new errors back into the scan.
+    let mut entries = parse_level_log(&joined, "journal");
+    entries.retain(|e| e.logger != "agent.tool_executor");
+    entries
 }
 
 /// Wait for a child while draining its stdout/stderr pipes on threads (avoids the 64 KiB pipe
@@ -851,6 +856,15 @@ Dec 18 17:07:08 hunter hermes[1567]: 2026-12-18 17:07:08,469 WARNING speech.voic
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].occurrences, 2);
         assert_eq!(entries[0].source, "journal");
+    }
+
+    #[test]
+    fn journal_skips_tool_executor_warnings() {
+        let text = "\
+Dec 18 22:59:33 hunter hermes[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_executor: Tool terminal returned error (34.36s): {\"output\": \"Usage: errfix <COMMAND>\"}\nDec 18 22:59:34 hunter hermes[1567]: 2026-12-18 22:59:34,001 WARNING gateway.platforms.base: real gateway warning\n";
+        let raw = parse_journal(text);
+        assert_eq!(raw.len(), 1, "got {raw:?}");
+        assert_eq!(raw[0].logger, "gateway.platforms.base");
     }
 
     #[test]
