@@ -629,9 +629,16 @@ fn collect_plugins(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
     let mut detail = format!("hermes plugins list --json · {total} entries");
     match read_tail(&roots.logs_dir().join("errors.log"), 2 * 1024 * 1024) {
         Ok(log) => {
-            let cutoff = (chrono::Local::now() - chrono::Duration::hours(24))
+            let day_ago = (chrono::Local::now() - chrono::Duration::hours(24))
                 .format("%Y-%m-%d %H:%M:%S")
                 .to_string();
+            // Plugins load again on every gateway start, so a failure from before the running
+            // gateway started is fixed or was never this process (hermes-crm: sqlalchemy was
+            // installed 2 minutes after its only failure line).
+            let cutoff = match gateway_started_at() {
+                Some(since) if since > day_ago => since,
+                _ => day_ago,
+            };
             let found = parse_plugin_load_failures(&log, &enabled_plugin_names(&text), &cutoff);
             detail.push_str(&format!(" + errors.log load failures: {}", found.len()));
             entries.extend(found);
@@ -640,6 +647,24 @@ fn collect_plugins(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
     }
     detail.push_str(&format!(", {} failed", entries.len()));
     Ok((entries, detail))
+}
+
+/// Local start time of the running gateway unit as `YYYY-MM-DD HH:MM:SS`, if systemd knows it.
+fn gateway_started_at() -> Option<String> {
+    let out = run_cmd(
+        "systemctl",
+        &["--user", "show", "hermes-gateway", "-p", "ActiveEnterTimestamp", "--value"],
+        5,
+    )
+    .ok()?;
+    parse_systemd_timestamp(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// `Sat 2026-12-19 04:54:58 CST` -> `2026-12-19 04:54:58`; empty (unit never started) -> None.
+pub fn parse_systemd_timestamp(text: &str) -> Option<String> {
+    let mut it = text.split_whitespace().skip_while(|t| !t.starts_with("20"));
+    let (date, time) = (it.next()?, it.next()?);
+    (date.len() == 10 && time.len() == 8).then(|| format!("{date} {time}"))
 }
 
 /// Last `max` bytes of a file as lossy UTF-8 (a log can be megabytes).
@@ -1073,6 +1098,16 @@ Dec 18 22:59:33 hunter hermes[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_
         assert_eq!(raw[0].logger, "plugin/hermes-crm");
         assert!(raw[0].detail.contains("psycopg"), "latest line wins: {:?}", raw[0]);
         assert!(parse_plugin_load_failures("", &enabled, "").is_empty());
+    }
+
+    #[test]
+    fn systemd_timestamp_parses_and_empty_is_none() {
+        assert_eq!(
+            parse_systemd_timestamp("Sat 2026-12-19 04:54:58 CST\n").as_deref(),
+            Some("2026-12-19 04:54:58")
+        );
+        assert_eq!(parse_systemd_timestamp(""), None);
+        assert_eq!(parse_systemd_timestamp("n/a"), None);
     }
 
     #[test]
