@@ -111,7 +111,7 @@ pub fn scan(roots: &Roots, opts: &ScanOptions) -> ScanOutput {
         }
     }
     if !opts.offline && want(opts, "plugin") {
-        let entries = collect_plugins();
+        let entries = collect_plugins(roots);
         match entries {
             Ok((entries, detail)) => {
                 push(entries.clone(), &mut sources, "plugin", true, detail);
@@ -566,7 +566,56 @@ pub fn parse_plugins_json(text: &str) -> Vec<RawError> {
     parse_plugins_summary(text).map(|(_, e)| e).unwrap_or_default()
 }
 
-fn collect_plugins() -> Result<(Vec<RawError>, String), String> {
+/// Names of plugins that `hermes plugins list --json` reports as `enabled`.
+fn enabled_plugin_names(text: &str) -> std::collections::HashSet<String> {
+    let v = serde_json::from_str::<serde_json::Value>(text).unwrap_or_default();
+    let arr = v.as_array().cloned().unwrap_or_default();
+    arr.iter()
+        .filter(|i| i["status"].as_str() == Some("enabled"))
+        .filter_map(|i| i["name"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// `hermes plugins list --json` carries no load error, so a plugin that is enabled but cannot
+/// import (missing Python dependency, old symbol) reads as healthy there. The loader records the
+/// failure in `errors.log` as `hermes_cli.plugins: Failed to load plugin '<name>': <why>`.
+/// Keep the latest line per enabled plugin and drop anything older than `cutoff`
+/// (`YYYY-MM-DD HH:MM:SS`, local time like the log) so a fixed plugin does not stay reported.
+pub fn parse_plugin_load_failures(
+    log: &str,
+    enabled: &std::collections::HashSet<String>,
+    cutoff: &str,
+) -> Vec<RawError> {
+    let mut latest: std::collections::BTreeMap<String, (String, String)> = Default::default();
+    for line in log.lines() {
+        let Some(head) = parse_head(line) else { continue };
+        if head.logger != "hermes_cli.plugins" || head.time.as_str() < cutoff {
+            continue;
+        }
+        let Some(rest) = head.message.strip_prefix("Failed to load plugin '") else { continue };
+        let Some((name, why)) = rest.split_once("': ") else { continue };
+        if enabled.contains(name) {
+            latest.insert(name.to_string(), (head.time.clone(), why.to_string()));
+        }
+    }
+    latest
+        .into_iter()
+        .map(|(name, (time, why))| {
+            let detail = format!("plugin {name} failed to load: {why}");
+            RawError {
+                source: "plugin".to_string(),
+                severity: Severity::Error,
+                time,
+                logger: format!("plugin/{name}"),
+                title: truncate_chars(&detail, 160),
+                detail,
+                context: vec![format!("plugin: {name}")],
+            }
+        })
+        .collect()
+}
+
+fn collect_plugins(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
     let out = run_cmd("hermes", &["plugins", "list", "--json"], 20)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
@@ -576,11 +625,32 @@ fn collect_plugins() -> Result<(Vec<RawError>, String), String> {
         ));
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let (total, entries) = parse_plugins_summary(&text)?;
-    Ok((
-        entries.clone(),
-        format!("hermes plugins list --json · {total} entries, {} failed", entries.len()),
-    ))
+    let (total, mut entries) = parse_plugins_summary(&text)?;
+    let mut detail = format!("hermes plugins list --json · {total} entries");
+    match read_tail(&roots.logs_dir().join("errors.log"), 2 * 1024 * 1024) {
+        Ok(log) => {
+            let cutoff = (chrono::Local::now() - chrono::Duration::hours(24))
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string();
+            let found = parse_plugin_load_failures(&log, &enabled_plugin_names(&text), &cutoff);
+            detail.push_str(&format!(" + errors.log load failures: {}", found.len()));
+            entries.extend(found);
+        }
+        Err(e) => detail.push_str(&format!(" (errors.log unreadable: {e})")),
+    }
+    detail.push_str(&format!(", {} failed", entries.len()));
+    Ok((entries, detail))
+}
+
+/// Last `max` bytes of a file as lossy UTF-8 (a log can be megabytes).
+fn read_tail(path: &Path, max: u64) -> Result<String, String> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let len = f.metadata().map_err(|e| e.to_string())?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(max))).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// Parse `{"issues": [...]}` from `/api/config/issues`.
@@ -985,6 +1055,24 @@ Dec 18 22:59:33 hunter hermes[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_
         assert_eq!(total, 3);
         assert_eq!(raw.len(), 1);
         assert!(raw[0].detail.contains("sqlalchemy"));
+    }
+
+    #[test]
+    fn enabled_plugin_that_fails_to_import_is_reported_from_errors_log() {
+        let log = "\
+2026-12-19 01:45:35,910 WARNING hermes_cli.plugins: Failed to load plugin 'hermes-crm': No module named 'sqlalchemy'
+2026-12-19 02:00:00,000 WARNING hermes_cli.plugins: Failed to load plugin 'hermes-crm': No module named 'psycopg'
+2026-12-19 02:00:01,000 WARNING hermes_cli.plugins: Failed to load plugin 'off-plugin': boom
+2026-12-17 02:00:01,000 WARNING hermes_cli.plugins: Failed to load plugin 'old-plugin': stale
+2026-12-19 02:00:02,000 WARNING hermes_cli.plugins: Plugin x declares Python dependencies that are not installed
+";
+        let json = r#"[{"name":"hermes-crm","status":"enabled"},{"name":"off-plugin","status":"not enabled"},{"name":"old-plugin","status":"enabled"}]"#;
+        let enabled = enabled_plugin_names(json);
+        let raw = parse_plugin_load_failures(log, &enabled, "2026-12-18 00:00:00");
+        assert_eq!(raw.len(), 1, "{raw:?}");
+        assert_eq!(raw[0].logger, "plugin/hermes-crm");
+        assert!(raw[0].detail.contains("psycopg"), "latest line wins: {:?}", raw[0]);
+        assert!(parse_plugin_load_failures("", &enabled, "").is_empty());
     }
 
     #[test]
