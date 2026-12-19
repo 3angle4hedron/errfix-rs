@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/hero.svg" width="1200" alt="errfix-rs — error reports and repairs for Hermes">
+
 # errfix-rs
 
 **Report errors for Hermes — scan logs, journald, plugins, config and doctor; dedupe by signature; fast-path known fixes plus an agent that diagnoses and repairs the rest.**
