@@ -33,15 +33,27 @@ errfix report <id> [--json]                          # detail, fastpath remedy o
 errfix fix <id>|--all [--dry-run] [--yes]            # plan (dry-run), or apply/spawn (--yes)
 errfix fix --status [--json]                         # reconcile jobs (RESULT.json + re-check)
 errfix fastpaths [--json]                            # known-error catalog
+errfix report-github <id> [--repo o/r] [--dry-run] [--offline] [--json]  # sanitized issue (alias github-report)
+errfix outbox [--flush] [--json]                     # list/flush reports queued offline
 errfix resolve <id> --note "…"                       # mark resolved by hand
-errfix github-report <id> [--repo owner/name] [--dry-run] [--json]  # sanitized GitHub issue or dedup comment
 ```
 
-Forms: slash `/errors` (list), `/errors report <id>`, `/errors dry <id>`, `/errors fix <id>`,
-`/errors fix --all`, `/errors status`, `/errors github <id> [--repo o/r] [--dry-run]` · CLI
-`hermes errfix …` · dashboard page `/errors` and desktop sidebar **Report errors** · routes
-`GET /api/plugins/errfix/errors`, `POST /api/plugins/errfix/fix`, `POST /api/plugins/errfix/github`,
-`GET /api/plugins/errfix/jobs`.
+Forms: slash `/errors` (list), `/errors report <id>`, `/errors github <id>`, `/errors dry <id>`,
+`/errors fix <id>`, `/errors fix --all`, `/errors status` · CLI `hermes errfix …` · dashboard
+page `/errors` and desktop sidebar **Report errors** (row **GitHub** and detail **Report to
+GitHub** buttons) · Rust Hermes Report errors screen (Fix / Dry / GitHub / Report to GitHub) ·
+routes `GET /api/plugins/errfix/errors`, `POST /api/plugins/errfix/fix`,
+`POST /api/plugins/errfix/github`, `GET /api/plugins/errfix/jobs`.
+
+## Report to GitHub
+
+`errfix report-github <id>` builds a scrubbed issue (paths → `~`/`<path>`, user/host/email/token
+→ placeholders) and calls `gh` (keyring login or `GITHUB_TOKEN`). Labels `bug`, `errfix`,
+`auto-fix`; dedupes by `<!-- errfix-signature: sha256 -->` and comments on the matching open
+issue. Repo: `--repo` > `ERRFIX_GITHUB_REPO` > config > `Hermes-Agent-Rs` for `plugin`/`config`
+errors > git `origin` > `Hermes-cli-rs/Hermes-Agent-Rs`. `--offline` / network failure queues to
+`~/.local/share/errfix/outbox/<sha>.json` (`action: queued`); `errfix outbox --flush` sends when
+online.
 
 ## Sources scanned
 
@@ -67,3 +79,10 @@ and a detached `hermes -z SPEC.md` run. The agent must diagnose, make the minima
 (`{"status":"fixed|needs-human|failed","reason":"…","files":[…],"verified":true}`) and print
 `ERRFIX-DONE`. Poll with `errfix fix --status`. If the job is still `running`, say so; do not
 call it fixed.
+
+## Lessons learned
+
+
+<!-- absorbed 2026-12-18 -->
+- 2026-12-18 — Re-checking a log source after a fix must compare the error's last_seen to the job start instead of just checking presence, because logs keep history and old lines otherwise make every real fix fail verification. Evidence: gateway.log kept the pre-fix line and a real fast-path fix was reported 'still present' until recheck used the recurrence window.
+- 2026-12-18 — Reporting an error to GitHub must sanitize the body (home paths to `~`, machine prefixes to `<path>`, usernames/hostnames/emails/tokens to placeholders) and dedupe by a sha256 marker of the normalized signature inside open `errfix` issues; otherwise repeated scans leak local paths and file duplicate issues. Evidence: `errfix github-report` dry-run on a log with `/home/alice`, `ghp_…`, `alice@example.com` produced `<user>/<host>/<email>/<redacted>`, and the fake-gh CLI test asserts the same signature comments on issue #42 instead of calling `issue create`.
