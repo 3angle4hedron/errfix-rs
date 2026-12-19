@@ -268,6 +268,12 @@ fn severity_of(level: &str) -> Option<Severity> {
 pub fn parse_level_log(text: &str, source: &str) -> Vec<RawError> {
     let mut out: Vec<RawError> = Vec::new();
     let mut cur: Option<(Head, Severity, Vec<String>)> = None;
+    // `gateway.run` logs "Received SIGTERM as a planned gateway stop|--replace takeover"
+    // (INFO) and then "Shutdown context: …" (WARNING) on every intentional stop — `hermes
+    // update`, `hermes gateway restart`, systemd stop. The context line is a diagnostic, not a
+    // fault; only the unplanned "Received SIGTERM — initiating shutdown" case is a warning worth
+    // reporting. Tracking the preceding record keeps planned stops out of the error list.
+    let mut prev_planned_stop = false;
 
     fn flush(
         out: &mut Vec<RawError>,
@@ -282,6 +288,16 @@ pub fn parse_level_log(text: &str, source: &str) -> Vec<RawError> {
     for line in text.lines() {
         if let Some(head) = parse_head(line) {
             flush(&mut out, source, &mut cur);
+            let planned_stop = head.message.contains("as a planned gateway stop")
+                || head.message.contains("as a planned --replace takeover");
+            if prev_planned_stop
+                && head.logger == "gateway.run"
+                && head.message.starts_with("Shutdown context:")
+            {
+                prev_planned_stop = planned_stop;
+                continue;
+            }
+            prev_planned_stop = planned_stop;
             if let Some(sev) = severity_of(&head.level) {
                 let first = line.to_string();
                 cur = Some((head, sev, vec![first]));
@@ -824,6 +840,21 @@ ModuleNotFoundError: No module named 'missingmod'
 
     fn make_sig(msg: &str) -> String {
         crate::model::make_signature("gateway-log", Severity::Error, "", msg)
+    }
+
+    #[test]
+    fn planned_stop_shutdown_context_is_not_a_warning() {
+        let text = "\
+2026-12-18 12:31:38,973 INFO gateway.run: Received SIGTERM as a planned gateway stop — exiting cleanly
+2026-12-18 12:31:38,973 WARNING gateway.run: Shutdown context: signal=SIGTERM under_systemd=yes supervisor=systemd parent_pid=1394 parent_name=systemd loadavg_1m=6.84
+2026-11-21 03:35:50,662 INFO gateway.run: Received SIGTERM — initiating shutdown
+2026-11-21 03:35:50,667 WARNING gateway.run: Shutdown context: signal=SIGTERM under_systemd=yes supervisor=systemd parent_pid=1449 parent_name=systemd loadavg_1m=256.88
+2026-12-18 13:00:00,000 WARNING gateway.platforms.base: real gateway warning after a stop
+";
+        let raw = parse_level_log(text, "gateway-log");
+        assert_eq!(raw.len(), 2, "got {raw:?}");
+        assert!(raw[0].title.contains("loadavg_1m=256.88"), "{raw:?}");
+        assert!(raw[1].title.contains("real gateway warning"), "{raw:?}");
     }
 
     #[test]
