@@ -1,6 +1,5 @@
 //! CLI integration tests on a scratch `HOME` + `ERRFIX_HOME` (no live store touched).
 
-
 #![cfg(unix)] // unix-only test harness (chmod +x shims)
 
 use serde_json::Value;
