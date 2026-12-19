@@ -103,6 +103,13 @@ function ErrFixPage() {
         ]
       }, e.id))
     ] }),
+    scan && scan.sources && scan.sources.length ? jsxs('div', { style: card, children: [
+      jsx('div', { style: { fontWeight: 600, marginBottom: 8 }, children: 'Sources' }),
+      ...scan.sources.map(s => jsxs('div', { style: { display: 'flex', gap: 8, padding: '3px 0' }, children: [
+        jsx('span', { style: { ...mono, minWidth: 90, color: s.ok ? '#86efac' : '#fcd34d' }, children: (s.ok ? 'read ' : 'skipped ') + s.name }),
+        jsx('span', { style: { ...mono, opacity: 0.7 }, children: s.detail })
+      ] }, s.name))
+    ] }) : null,
     detail ? jsxs('div', { style: card, children: [
       jsxs('div', { style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }, children: [
         jsx('strong', { children: detail.title }),
