@@ -8,6 +8,7 @@
 //!   `hermes -z`, tracked in `~/.local/share/errfix/jobs.json`, with a `RESULT.json` contract.
 
 pub mod fastpath;
+pub mod github;
 pub mod job;
 pub mod model;
 pub mod paths;

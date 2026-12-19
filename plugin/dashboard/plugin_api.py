@@ -2,6 +2,7 @@
 
 GET  /api/plugins/errfix/errors?offline=false   -> scan and return open errors + sources
 POST /api/plugins/errfix/fix {id|ids|all,dry_run} -> run a fast-path fix or spawn the repair agent
+POST /api/plugins/errfix/github {id,repo?,dry_run?} -> report error as sanitized GitHub issue/comment
 GET  /api/plugins/errfix/jobs                    -> job list (reconciles running jobs)
 GET  /api/plugins/errfix/report/{id}             -> full detail for one error
 
@@ -66,6 +67,24 @@ def errfix_fix(body: dict[str, Any] | None = Body(default=None)) -> Any:
     res = _logic().fix(payload)
     if not res.get("ok") and not res.get("hint") and str(res.get("error", "")).startswith("invalid"):
         return JSONResponse(status_code=400, content=res)
+    return _reply(res)
+
+
+@router.post("/github")
+def errfix_github(body: dict[str, Any] | None = Body(default=None)) -> Any:
+    """Report one error to GitHub as a sanitized issue (or comment on the matching open issue)."""
+    payload = body if isinstance(body, dict) else {}
+    error_id = payload.get("id")
+    if not error_id:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "body needs `id`"})
+    if not _logic().valid_id(str(error_id)):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "invalid error id"})
+    repo = payload.get("repo")
+    res = _logic().github(str(error_id), repo=str(repo) if repo else None, dry_run=bool(payload.get("dry_run")))
+    if not res.get("ok") and not res.get("hint") and str(res.get("error", "")).startswith("invalid"):
+        return JSONResponse(status_code=400, content=res)
+    if not res.get("ok") and "unknown error id" in str(res.get("error", "")):
+        return JSONResponse(status_code=404, content=res)
     return _reply(res)
 
 

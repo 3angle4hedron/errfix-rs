@@ -165,6 +165,8 @@ def format_report(result: dict[str, Any]) -> str:
         lines.append("fastpath: none — the repair agent will diagnose and fix it")
     if e.get("resolved"):
         lines.append(f"resolved: {e.get('resolved_at')} — {e.get('resolution')}")
+    if e.get("github_issue_url"):
+        lines.append(f"github: {e.get('github_issue_url')}")
     lines.append("--- detail ---")
     lines.append(str(e.get("detail") or ""))
     return "\n".join(lines)
@@ -211,3 +213,36 @@ def format_jobs(result: dict[str, Any]) -> str:
         if j.get("reason"):
             lines.append(f"            {j.get('reason')}")
     return "\n".join(lines)
+
+
+def github(error_id: str, repo: str | None = None, dry_run: bool = False) -> dict[str, Any]:
+    """Report one error to GitHub as a sanitized issue (or comment on the same signature)."""
+    if not valid_id(error_id):
+        return {"ok": False, "error": f"invalid error id: {error_id!r}"}
+    args = ["github-report", error_id]
+    if repo not in (None, ""):
+        args.extend(["--repo", str(repo)])
+    if dry_run:
+        args.append("--dry-run")
+    args.append("--json")
+    return _run(args, timeout=90)
+
+
+def format_github(result: dict[str, Any]) -> str:
+    if not result.get("ok"):
+        return f"errfix github-report failed: {result.get('error')}" + (
+            f"\n{result['hint']}" if result.get("hint") else ""
+        )
+    d = result["data"]
+    action = d.get("action", "")
+    if d.get("dry_run") or action == "dry-run":
+        return (
+            f"errfix github-report dry-run · repo {d.get('repo')} · {d.get('title')}\n"
+            f"signature: {d.get('signature_sha256')}\n{d.get('body') or ''}"
+        )
+    if action == "commented":
+        return (
+            f"commented on existing issue {d.get('issue_url')} "
+            f"(signature {d.get('signature_sha256')})"
+        )
+    return f"created issue {d.get('issue_url')} (signature {d.get('signature_sha256')})"

@@ -84,6 +84,9 @@ pub fn report_text(e: &ErrorEntry, roots: &Roots) -> String {
     } else {
         s.push_str("fastpath:   none — the agent path will diagnose and fix it\n");
     }
+    if let Some(url) = &e.github_issue_url {
+        s.push_str(&format!("github:     {url}\n"));
+    }
     s.push_str(&format!("store:      {}\n", roots.tilde(&roots.reports_file())));
     s.push_str("\n--- detail ---\n");
     s.push_str(&e.detail);

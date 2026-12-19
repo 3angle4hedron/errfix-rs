@@ -255,3 +255,190 @@ fn fastpaths_catalog_json_and_offline_skips_commands() {
     assert!(v["sources"][0]["ok"] == false);
     assert!(v["errors"].as_array().unwrap().is_empty());
 }
+
+fn fake_gh(dir: &Path) -> PathBuf {
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let path = bin.join("gh");
+    fs::write(
+        &path,
+        r#"#!/bin/sh
+log="$FAKE_GH_LOG"
+printf '%s\n' "$*" >> "$log"
+case "$*" in
+  *"issue list"*)
+    if [ -n "$FAKE_GH_ISSUE_LIST" ]; then printf '%s' "$FAKE_GH_ISSUE_LIST"; else printf '[]'; fi
+    ;;
+  *"label list"*)
+    if [ -n "$FAKE_GH_LABEL_LIST" ]; then printf '%s' "$FAKE_GH_LABEL_LIST"; else printf '[]'; fi
+    ;;
+  *"issue create"*)
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = "--body-file" ]; then cp "$a" "$FAKE_GH_LOG.body"; fi
+      prev="$a"
+    done
+    printf 'https://github.com/Hermes-cli-rs/errfix-rs/issues/77\n'
+    ;;
+  *"issue comment"*)
+    printf 'https://github.com/Hermes-cli-rs/errfix-rs/issues/42\n'
+    ;;
+  *)
+    ;;
+esac
+exit 0
+"#,
+    )
+    .unwrap();
+    let mut perms = fs::metadata(&path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&path, perms).unwrap();
+    bin
+}
+
+fn scratch_with_gh() -> (Scratch, PathBuf, PathBuf) {
+    let s = Scratch::new();
+    let gh_bin = fake_gh(s.dir.path());
+    let log = s.dir.path().join("gh.log");
+    fs::write(&log, "").unwrap();
+    (s, gh_bin, log)
+}
+
+fn run_gh_cmd(
+    s: &Scratch,
+    gh_bin: &Path,
+    log: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> std::process::Output {
+    let mut cmd = Command::new(BIN);
+    cmd.args(args)
+        .env("HOME", &s.home)
+        .env("ERRFIX_HOME", &s.data)
+        .env("USER", "alice")
+        .env("HOSTNAME", "workstation")
+        .env("PATH", format!("{}:{}", gh_bin.display(), std::env::var("PATH").unwrap_or_default()))
+        .env("FAKE_GH_LOG", log);
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    cmd.output().unwrap()
+}
+
+const PRIVATE_LOG: &str = "\
+2026-12-18 04:30:21,029 ERROR gateway.run: cannot read /home/alice/.hermes/config.yaml for alice on workstation (mail alice@example.com, token=ghp_abcdefghijklmnopqrstuvwxyz0123456789, temp /tmp/secret-scratch)
+";
+
+#[test]
+fn github_report_dry_run_sanitizes_and_writes_nothing() {
+    let (s, gh_bin, log) = scratch_with_gh();
+    s.write_gateway_log(PRIVATE_LOG);
+    let scan = run_gh_cmd(&s, &gh_bin, &log, &["scan", "--offline", "--json"], &[]);
+    let v: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    let id = v["errors"][0]["id"].as_str().unwrap().to_string();
+
+    let out = run_gh_cmd(
+        &s,
+        &gh_bin,
+        &log,
+        &["github-report", &id, "--dry-run", "--json"],
+        &[("ERRFIX_GITHUB_REPO", "Hermes-cli-rs/errfix-rs")],
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let g: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(g["action"], "dry-run");
+    assert_eq!(g["repo"], "Hermes-cli-rs/errfix-rs");
+    assert_eq!(g["dry_run"], true);
+    let body = g["body"].as_str().unwrap();
+    let sig_hash = g["signature_sha256"].as_str().unwrap();
+    assert!(body.contains(&format!("errfix-signature: {sig_hash}")), "{body}");
+    assert!(body.contains("~/.hermes/config.yaml"), "{body}");
+    assert!(body.contains("<email>"), "{body}");
+    assert!(body.contains("<redacted>"), "{body}");
+    assert!(body.contains("<user>"), "{body}");
+    assert!(body.contains("<host>"), "{body}");
+    assert!(!body.contains("/home/alice"), "{body}");
+    assert!(!body.contains("alice@example.com"), "{body}");
+    assert!(!body.contains("ghp_"), "{body}");
+    assert!(!body.contains("workstation"), "{body}");
+    assert!(!body.contains("/tmp/secret-scratch"), "{body}");
+    // No gh call happened.
+    assert_eq!(fs::read_to_string(&log).unwrap().trim(), "");
+    // Report JSON has no github_issue_url yet.
+    let rep = run_gh_cmd(&s, &gh_bin, &log, &["report", &id, "--json"], &[]);
+    let rv: Value = serde_json::from_slice(&rep.stdout).unwrap();
+    assert!(rv.get("github_issue_url").is_none(), "{rv}");
+}
+
+#[test]
+fn github_report_creates_issue_then_comments_on_same_signature() {
+    let (s, gh_bin, log) = scratch_with_gh();
+    s.write_gateway_log(PRIVATE_LOG);
+    let scan = run_gh_cmd(&s, &gh_bin, &log, &["scan", "--offline", "--json"], &[]);
+    let v: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    let id = v["errors"][0]["id"].as_str().unwrap().to_string();
+
+    let created = run_gh_cmd(
+        &s,
+        &gh_bin,
+        &log,
+        &["github-report", &id, "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
+        &[],
+    );
+    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+    let c: Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(c["action"], "created");
+    assert_eq!(c["issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/77");
+    assert_eq!(c["issue_number"], 77);
+    assert_eq!(c["labels"], serde_json::json!(["bug", "errfix", "auto-fix"]));
+
+    let log_text = fs::read_to_string(&log).unwrap();
+    assert!(
+        log_text.contains("issue list -R Hermes-cli-rs/errfix-rs --state open --label errfix"),
+        "{log_text}"
+    );
+    assert!(log_text.contains("label create bug -R Hermes-cli-rs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("label create errfix -R Hermes-cli-rs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("label create auto-fix -R Hermes-cli-rs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("issue create -R Hermes-cli-rs/errfix-rs"), "{log_text}");
+    let body_file = fs::read_to_string(s.dir.path().join("gh.log.body")).unwrap();
+    assert!(body_file.contains(&c["signature_sha256"].as_str().unwrap().to_string()));
+    assert!(!body_file.contains("/home/alice"));
+
+    // Store now carries github_issue_url in report JSON and text.
+    let rep = run_gh_cmd(&s, &gh_bin, &log, &["report", &id, "--json"], &[]);
+    let rv: Value = serde_json::from_slice(&rep.stdout).unwrap();
+    assert_eq!(rv["github_issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/77");
+    let rep_text = run_gh_cmd(&s, &gh_bin, &log, &["report", &id], &[]);
+    assert!(String::from_utf8_lossy(&rep_text.stdout)
+        .contains("github:     https://github.com/Hermes-cli-rs/errfix-rs/issues/77"));
+
+    // Second report with the same signature finds the open issue and comments.
+    let sig = c["signature_sha256"].as_str().unwrap();
+    let existing = format!(
+        "[{{\"number\":42,\"url\":\"https://github.com/Hermes-cli-rs/errfix-rs/issues/42\",\"body\":\"<!-- errfix-signature: {sig} -->\\nold report\"}}]"
+    );
+    fs::write(&log, "").unwrap();
+    let commented = run_gh_cmd(
+        &s,
+        &gh_bin,
+        &log,
+        &["github-report", &id, "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
+        &[
+            ("FAKE_GH_ISSUE_LIST", &existing),
+            (
+                "FAKE_GH_LABEL_LIST",
+                "[{\"name\":\"bug\"},{\"name\":\"errfix\"},{\"name\":\"auto-fix\"}]",
+            ),
+        ],
+    );
+    assert!(commented.status.success(), "{}", String::from_utf8_lossy(&commented.stderr));
+    let cm: Value = serde_json::from_slice(&commented.stdout).unwrap();
+    assert_eq!(cm["action"], "commented");
+    assert_eq!(cm["issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/42");
+    let log2 = fs::read_to_string(&log).unwrap();
+    assert!(log2.contains("issue comment 42 -R Hermes-cli-rs/errfix-rs --body"), "{log2}");
+    assert!(log2.contains("errfix-signature:"), "{log2}");
+    assert!(!log2.contains("issue create"), "{log2}");
+    assert!(!log2.contains("label create"), "{log2}");
+}

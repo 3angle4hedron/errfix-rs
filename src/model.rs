@@ -63,6 +63,9 @@ pub struct ErrorEntry {
     /// Matching known-error fast path id, when one exists.
     #[serde(default)]
     pub fastpath: Option<String>,
+    /// GitHub issue URL this error was reported to (`errfix github-report`), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_issue_url: Option<String>,
 }
 
 /// FNV-1a 64-bit hash. Stable across runs and platforms.
@@ -238,6 +241,7 @@ pub fn dedupe(raw: Vec<RawError>) -> Vec<ErrorEntry> {
                         resolution: String::new(),
                         context,
                         fastpath: None,
+                        github_issue_url: None,
                     },
                 );
             }

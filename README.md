@@ -67,6 +67,8 @@ errfix fix --all --yes         # every open error
 errfix fix --status            # reconcile running jobs, show job table
 errfix fastpaths               # list known fast paths (id, auto/manual, remedy)
 errfix resolve <id> --note "…" # mark resolved by hand
+errfix github-report <id> --dry-run --json          # sanitized GitHub issue body, no gh call
+errfix github-report <id> [--repo owner/name]        # create issue, or comment on same signature
 ```
 
 Exit codes: `0` ok, `1` runtime error, `2` unknown id / usage, `4` confirmation required
@@ -117,6 +119,27 @@ newer occurrences appear.
 `errfix fastpaths --json` lists them machine-readably. Auto paths only edit `config.yaml`
 (backed up first) and verify by re-reading the file; manual paths never touch files and are
 recorded as `needs-human` with the exact command.
+
+## Report to GitHub
+
+`errfix github-report <id> [--repo owner/name] [--json] [--dry-run]` builds a sanitized issue
+body from one error report and publishes it through the authenticated `gh` CLI:
+
+- **Sanitized.** `/home/<user>` and `/Users/<user>` become `~`; machine dirs (`/tmp`, `/var`,
+  `/mnt`, …) become `<path>`; the local username/hostname become `<user>`/`<host>`; emails
+  become `<email>`; tokens/keys (`ghp_…`, `sk-…`, `Bearer …`, `token=…`, long hex) become
+  `<redacted>`. The body keeps the errfix id, source, severity, signature, occurrence window,
+  command, versions and a redacted message excerpt.
+- **Deduplicated by signature.** The body carries `<!-- errfix-signature: <sha256> -->`
+  (SHA-256 of the normalized error signature). `github-report` searches open issues labelled
+  `errfix`; a match gets a comment with the new occurrence count and date instead of a new
+  issue.
+- **Labels.** Created issues get `bug`, `errfix`, `auto-fix`; missing labels are created first.
+- **Repo.** `--repo` > `ERRFIX_GITHUB_REPO` > `github_repo` in
+  `~/.local/share/errfix/config.json` > the current checkout's `origin` remote >
+  `Hermes-cli-rs/errfix-rs`.
+- **Recorded.** The issue URL is stored on the error as `github_issue_url` and appears in
+  `errfix report <id> --json` and the plugin report text.
 
 ## Agent path
 

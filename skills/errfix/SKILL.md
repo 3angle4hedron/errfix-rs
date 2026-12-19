@@ -34,12 +34,14 @@ errfix fix <id>|--all [--dry-run] [--yes]            # plan (dry-run), or apply/
 errfix fix --status [--json]                         # reconcile jobs (RESULT.json + re-check)
 errfix fastpaths [--json]                            # known-error catalog
 errfix resolve <id> --note "…"                       # mark resolved by hand
+errfix github-report <id> [--repo owner/name] [--dry-run] [--json]  # sanitized GitHub issue or dedup comment
 ```
 
 Forms: slash `/errors` (list), `/errors report <id>`, `/errors dry <id>`, `/errors fix <id>`,
-`/errors fix --all`, `/errors status` · CLI `hermes errfix …` · dashboard page `/errors` and
-desktop sidebar **Report errors** · routes `GET /api/plugins/errfix/errors`,
-`POST /api/plugins/errfix/fix`, `GET /api/plugins/errfix/jobs`.
+`/errors fix --all`, `/errors status`, `/errors github <id> [--repo o/r] [--dry-run]` · CLI
+`hermes errfix …` · dashboard page `/errors` and desktop sidebar **Report errors** · routes
+`GET /api/plugins/errfix/errors`, `POST /api/plugins/errfix/fix`, `POST /api/plugins/errfix/github`,
+`GET /api/plugins/errfix/jobs`.
 
 ## Sources scanned
 

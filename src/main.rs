@@ -2,6 +2,7 @@
 
 use clap::{Parser, Subcommand};
 use errfix::fastpath;
+use errfix::github::{self, GithubOptions, SanitizeContext};
 use errfix::job::{self, FixOptions, JobStore};
 use errfix::paths::Roots;
 use errfix::render;
@@ -67,6 +68,22 @@ enum Cmd {
     },
     /// List known-error fast paths
     Fastpaths {
+        /// JSON output
+        #[arg(long)]
+        json: bool,
+    },
+    /// Report an error as a sanitized GitHub issue (or comment on the matching open issue)
+    #[command(name = "github-report")]
+    GithubReport {
+        /// Error id from `errfix scan`
+        id: String,
+        /// Target repo as OWNER/NAME (default: $ERRFIX_GITHUB_REPO, config, git origin,
+        /// Hermes-cli-rs/errfix-rs)
+        #[arg(long)]
+        repo: Option<String>,
+        /// Build and print the sanitized issue body without calling GitHub
+        #[arg(long)]
+        dry_run: bool,
         /// JSON output
         #[arg(long)]
         json: bool,
@@ -180,6 +197,43 @@ fn run(cli: Cli, roots: &Roots) -> Result<u8, (u8, String)> {
                 );
             } else {
                 print!("{}", render::fastpaths_text());
+            }
+            Ok(0)
+        }
+        Cmd::GithubReport { id, repo, dry_run, json } => {
+            let mut store = ReportStore::load(roots);
+            let Some(entry) = store.get(&id).cloned() else {
+                return Err((2, format!("unknown error id: {id} (run `errfix scan` first)")));
+            };
+            let ctx = SanitizeContext::from_env();
+            let opts = GithubOptions { repo, dry_run };
+            let outcome = github::publish(&entry, &opts, roots, &ctx).map_err(|e| (1, e))?;
+            if !dry_run {
+                let url = outcome.issue_url.trim_end_matches('/').to_string();
+                if !url.is_empty() {
+                    if let Some(e) = store.errors.iter_mut().find(|e| e.id == id) {
+                        e.github_issue_url = Some(url);
+                    }
+                    store.save(roots).map_err(|e| (1, format!("save report store: {e}")))?;
+                }
+            }
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&outcome).unwrap_or_else(|_| "{}".into())
+                );
+            } else if dry_run {
+                println!(
+                    "errfix github-report --dry-run · repo {} · {}\n{}",
+                    outcome.repo, outcome.title, outcome.body
+                );
+            } else if outcome.action == "commented" {
+                println!(
+                    "commented on {} (occurrence {})",
+                    outcome.issue_url, outcome.signature_sha256
+                );
+            } else {
+                println!("{}", outcome.issue_url);
             }
             Ok(0)
         }

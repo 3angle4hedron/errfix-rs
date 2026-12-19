@@ -2,11 +2,12 @@
 
 Surfaces:
 
-* slash command ``/errors [scan | list | report <id> | dry <id> | fix <id> | fix --all | status | help]``
+* slash command ``/errors [scan | list | report <id> | github <id> | dry <id> | fix <id> | fix --all | status | help]``
 * CLI subcommand ``hermes errfix ...`` (passthrough to the Rust binary)
 * dashboard routes in ``dashboard/plugin_api.py``:
   ``GET /api/plugins/errfix/errors``, ``POST /api/plugins/errfix/fix``,
-  ``GET /api/plugins/errfix/jobs``, ``GET /api/plugins/errfix/report/<id>``
+  ``POST /api/plugins/errfix/github``, ``GET /api/plugins/errfix/jobs``,
+  ``GET /api/plugins/errfix/report/<id>``
 * dashboard page ``/errors`` (``dashboard/dist/index.js``) and native desktop page
   (``desktop/plugin.js``) with a sidebar entry labelled *Report errors*.
 
@@ -26,12 +27,13 @@ from typing import Any
 from . import errfix as logic
 
 USAGE = (
-    "Usage: /errors [list | scan | report <id> | dry <id> | fix <id> | fix --all | status | help]\n"
+    "Usage: /errors [list | scan | report <id> | github <id> | dry <id> | fix <id> | fix --all | status | help]\n"
     "  middle:  `errfix scan` collects errors from gateway.log, journald, desktop log, plugins,\n"
     "           config issues and doctor/stack-sync failures, deduped by signature.\n"
     "  fix:     known errors use a Rust fast path (config edit + verify); the rest spawn the\n"
     "           repair agent with a strict work order and RESULT.json contract.\n"
-    "Examples: /errors · /errors fix e1a2b3c4d5e6 · /errors dry e1a2b3c4d5e6 · /errors status"
+    "  github:  report an error as a sanitized GitHub issue (or comment on the same signature).\n"
+    "Examples: /errors · /errors fix e1a2b3c4d5e6 · /errors github e1a2b3c4d5e6 [--repo o/r] [--dry-run] · /errors status"
 )
 
 
@@ -53,6 +55,25 @@ def _slash(raw_args: str = "") -> str:
         if len(tokens) < 2:
             return f"errfix: report needs an error id\n{USAGE}"
         return logic.format_report(logic.report(tokens[1]))
+    if head == "github":
+        if len(tokens) < 2:
+            return f"errfix: github needs an error id\n{USAGE}"
+        rest = tokens[2:]
+        repo = None
+        dry_run = False
+        i = 0
+        while i < len(rest):
+            tok = rest[i]
+            if tok == "--repo" and i + 1 < len(rest):
+                repo = rest[i + 1]
+                i += 2
+                continue
+            if tok.startswith("--repo="):
+                repo = tok.split("=", 1)[1]
+            elif tok == "--dry-run":
+                dry_run = True
+            i += 1
+        return logic.format_github(logic.github(tokens[1], repo=repo, dry_run=dry_run))
     if head in ("dry", "dry-run", "plan"):
         if len(tokens) < 2:
             return f"errfix: dry needs an error id\n{USAGE}"
@@ -98,8 +119,8 @@ def register(ctx: Any) -> None:
     ctx.register_command(
         "errors",
         _slash,
-        description="Report errors and fix them (list | report <id> | fix <id>|--all | dry <id> | status)",
-        args_hint="[list|report <id>|fix <id>|fix --all|dry <id>|status]",
+        description="Report errors and fix them (list | report <id> | github <id> | fix <id>|--all | dry <id> | status)",
+        args_hint="[list|report <id>|github <id>|fix <id>|fix --all|dry <id>|status]",
     )
     ctx.register_cli_command(
         "errfix",
