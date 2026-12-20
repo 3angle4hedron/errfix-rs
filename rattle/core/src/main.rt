@@ -1,0 +1,658 @@
+// Rattle build of the errfix signature decision core. Same v1 wire format (../../WIRE.md) and the
+// same decisions as the pure-Rust twin in ../../src/rattle_wire.rs: given (source, severity,
+// logger, message) both must answer every vector in vectors/errfix-v1.jsonl identically, and
+// agree on a randomized differential sweep. Rust dialect, so Rattle checks the program; this
+// build is `--unproved` and carries no functional-correctness theorem (no contracts yet).
+//
+// Pure slice: message normalization, dedupe signature, stable entry id (FNV-1a 64) and the
+// source-to-repo owner map. No I/O, no network, no git; the Rust side does the collecting.
+
+#![dialect(Rust)]
+
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+const MAX_INPUT: usize = 1 << 20;
+
+const APP_REPO: &str = "Hermes-cli-rs/Hermes-Agent-Rs";
+const GATEWAY_REPO: &str = "Hermes-cli-rs/guild-gateway-fixes";
+const STACK_REPO: &str = "Hermes-cli-rs/hermes-stack";
+const POWERKIT_REPO: &str = "Hermes-cli-rs/hermes-powerkit";
+
+const GATEWAY_LOGGER_ROOTS: [&str; 9] = [
+    "gateway",
+    "tui_gateway",
+    "tools",
+    "agent",
+    "hermes_cli",
+    "persistence",
+    "cron",
+    "hermes_state",
+    "run_agent",
+];
+
+const NAME_TABLE: [(&str, &str); 34] = [
+    ("lobby-multiplayer", "lobby-multiplayer-rs"),
+    ("lobby-hub", "lobby-hub-rs"),
+    ("lobby", "lobby-hub-rs"),
+    ("errfix", "errfix-rs"),
+    ("host-exec", "host-exec-rs"),
+    ("community-build", "community-build-rs"),
+    ("hermes-parity", "hermes-parity-rs"),
+    ("hermes-port", "hermes-port-rs"),
+    ("hermes-backup", "hermes-backup-rs"),
+    ("littlebit", "littlebit-hermes-rs"),
+    ("powerkit-android", "powerkit-android"),
+    ("powerkit", "hermes-powerkit"),
+    ("stack-sync", "hermes-stack"),
+    ("imgrid", "imgrid-rs"),
+    ("token-spend", "token-spend-rs"),
+    ("jarvis", "jarvis-vr-rs"),
+    ("context-meter", "context-meter-rs"),
+    ("gateway-trust", "gateway-trust-rs"),
+    ("skill-review", "skill-review-rs"),
+    ("skill-router", "skill-router-rs"),
+    ("lane-router", "lane-router-rs"),
+    ("dag-run", "dag-run-rs"),
+    ("license-guard", "license-guard-rs"),
+    ("secure-tree", "secure-tree-rs"),
+    ("platform-dev", "platform-dev-rs"),
+    ("verified-core", "verified-core-rs"),
+    ("nedo", "nedo-strix-rs"),
+    ("artbridge", "artbridge-rs"),
+    ("free-council", "free-council-rs"),
+    ("demiurge", "demiurge-rs"),
+    ("researcher-loop", "researcher-loop-rs"),
+    ("bot-avatars", "bot-avatars-rs"),
+    ("audit-agent", "audit-agent-rs"),
+    ("hermes-tui", "hermes-tui-rs"),
+];
+
+// ---------------------------------------------------------------- character helpers (ASCII folds)
+
+fn ascii_alnum(c: char) -> bool {
+    let n = c as u32;
+    (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122)
+}
+
+fn ascii_digit(c: char) -> bool {
+    let n = c as u32;
+    n >= 48 && n <= 57
+}
+
+fn ascii_alpha(c: char) -> bool {
+    let n = c as u32;
+    (n >= 65 && n <= 90) || (n >= 97 && n <= 122)
+}
+
+// Rust's char::is_ascii_hexdigit accepts both cases.
+fn hex_digit(c: char) -> bool {
+    let n = c as u32;
+    (n >= 48 && n <= 57) || (n >= 65 && n <= 70) || (n >= 97 && n <= 102)
+}
+
+// Unicode White_Space, the set Rust's str::split_whitespace and str::trim use.
+fn is_ws(c: char) -> bool {
+    let n = c as u32;
+    (n >= 9 && n <= 13)
+        || n == 32
+        || n == 133
+        || n == 160
+        || n == 5760
+        || (n >= 8192 && n <= 8202)
+        || n == 8232
+        || n == 8233
+        || n == 8239
+        || n == 8287
+        || n == 12288
+}
+
+fn lower(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+fn chars_of(s: &str) -> Vec<char> {
+    let mut v: Vec<char> = Vec::new();
+    for c in s.chars() {
+        v.push(c);
+    }
+    v
+}
+
+fn chars_to_string(v: &Vec<char>, from: usize, to: usize) -> String {
+    let mut out = String::new();
+    let mut i = from;
+    while i < to && i < v.len() {
+        out.push(v[i]);
+        i += 1;
+    }
+    out
+}
+
+fn trim_str(s: &str) -> String {
+    let v = chars_of(s);
+    let mut start = 0usize;
+    let mut end = v.len();
+    while start < end && is_ws(v[start]) {
+        start += 1;
+    }
+    while end > start && is_ws(v[end - 1]) {
+        end -= 1;
+    }
+    chars_to_string(&v, start, end)
+}
+
+fn after_prefix(s: &str, n: usize) -> String {
+    let v = chars_of(s);
+    chars_to_string(&v, n, v.len())
+}
+
+/// Text after the last `__` run, or all of `s` when there is none (Rust `rsplit("__").next()`).
+fn after_last_double_underscore(s: &str) -> String {
+    let v = chars_of(s);
+    let mut cut = 0usize;
+    let mut i = 0usize;
+    while i + 1 < v.len() {
+        if v[i] == '_' && v[i + 1] == '_' {
+            cut = i + 2;
+        }
+        i += 1;
+    }
+    chars_to_string(&v, cut, v.len())
+}
+
+fn starts_with(s: &str, prefix: &str) -> bool {
+    s.starts_with(prefix)
+}
+
+// ---------------------------------------------------------------- signature normalization
+
+fn is_uuid(tok: &str) -> bool {
+    let v = chars_of(tok);
+    let mut start = 0usize;
+    let mut end = v.len();
+    while start < end && !ascii_alnum(v[start]) && v[start] != '-' {
+        start += 1;
+    }
+    while end > start && !ascii_alnum(v[end - 1]) && v[end - 1] != '-' {
+        end -= 1;
+    }
+    if end - start != 36 {
+        return false;
+    }
+    let mut parts: Vec<usize> = Vec::new();
+    let mut cur = 0usize;
+    let mut i = start;
+    while i < end {
+        let c = v[i];
+        if !hex_digit(c) && c != '-' {
+            return false;
+        }
+        if c == '-' {
+            parts.push(cur);
+            cur = 0;
+        } else {
+            cur += 1;
+        }
+        i += 1;
+    }
+    parts.push(cur);
+    if parts.len() != 5 {
+        return false;
+    }
+    parts[0] == 8 && parts[1] == 4 && parts[2] == 4 && parts[3] == 4 && parts[4] == 12
+}
+
+fn normalize_token(tok: &str) -> String {
+    if is_uuid(tok) {
+        return String::from("<uuid>");
+    }
+    if starts_with(tok, "local-") {
+        let rest = after_prefix(tok, 6);
+        let rv = chars_of(&rest);
+        if rv.len() >= 8 {
+            let mut ok = true;
+            for c in rv.iter() {
+                if !hex_digit(*c) && *c != '-' {
+                    ok = false;
+                }
+            }
+            if ok {
+                return String::from("local-<id>");
+            }
+        }
+    }
+    let tv = chars_of(tok);
+    let mut core = String::new();
+    for c in tv.iter() {
+        if ascii_alnum(*c) {
+            core.push(*c);
+        }
+    }
+    let cv = chars_of(&core);
+    if cv.len() >= 8 {
+        let mut all_hex = true;
+        let mut any_digit = false;
+        let mut any_alpha = false;
+        for c in cv.iter() {
+            if !hex_digit(*c) {
+                all_hex = false;
+            }
+            if ascii_digit(*c) {
+                any_digit = true;
+            }
+            if ascii_alpha(*c) {
+                any_alpha = true;
+            }
+        }
+        if all_hex && any_digit && any_alpha {
+            return String::from("<hex>");
+        }
+    }
+    let mut out = String::new();
+    let mut in_digits = false;
+    for c in tv.iter() {
+        if ascii_digit(*c) {
+            if !in_digits {
+                out.push_str("<n>");
+                in_digits = true;
+            }
+        } else {
+            in_digits = false;
+            out.push(*c);
+        }
+    }
+    out
+}
+
+fn truncate_chars(s: &str, max: usize) -> String {
+    let v = chars_of(s);
+    if v.len() <= max {
+        return String::from(s);
+    }
+    let mut out = String::new();
+    let take = if max > 0 { max - 1 } else { 0 };
+    let mut i = 0usize;
+    while i < take && i < v.len() {
+        out.push(v[i]);
+        i += 1;
+    }
+    out.push('…');
+    out
+}
+
+fn normalize_message(msg: &str) -> String {
+    let mut joined = String::new();
+    let mut cur = String::new();
+    let mut have = false;
+    for c in msg.chars() {
+        if is_ws(c) {
+            if have {
+                joined.push_str(&normalize_token(&cur));
+                joined.push(' ');
+                cur = String::new();
+                have = false;
+            }
+        } else {
+            cur.push(c);
+            have = true;
+        }
+    }
+    if have {
+        joined.push_str(&normalize_token(&cur));
+    }
+    // Drop the trailing separator left by the loop above.
+    let jv = chars_of(&joined);
+    let mut end = jv.len();
+    while end > 0 && is_ws(jv[end - 1]) {
+        end -= 1;
+    }
+    truncate_chars(&chars_to_string(&jv, 0, end), 200)
+}
+
+fn make_signature(source: &str, sev: &str, logger: &str, message: &str) -> String {
+    let mut head = String::new();
+    if logger.len() == 0 {
+        head.push_str(message);
+    } else {
+        head.push_str(logger);
+        head.push_str(": ");
+        head.push_str(message);
+    }
+    let mut sig = String::new();
+    sig.push_str(source);
+    sig.push(':');
+    sig.push_str(sev);
+    sig.push(':');
+    sig.push_str(&normalize_message(&head));
+    sig
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes.iter() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn hex_nibble(v: u64) -> char {
+    if v < 10 {
+        let n = 48 + v;
+        return n as u8 as char;
+    }
+    let n = 97 + (v - 10);
+    n as u8 as char
+}
+
+fn entry_id(signature: &str) -> String {
+    let h = fnv1a64(signature.as_bytes()) & 0x0000_ffff_ffff_ffff;
+    let mut out = String::new();
+    out.push('e');
+    let mut i: usize = 0;
+    while i < 12 {
+        let shift = (11 - i) * 4;
+        let nib = (h >> shift) & 0xf;
+        out.push(hex_nibble(nib));
+        i += 1;
+    }
+    out
+}
+
+// ---------------------------------------------------------------- repo ownership
+
+fn logger_of(signature: &str) -> String {
+    let v = chars_of(signature);
+    let mut colons = 0usize;
+    let mut rest_start = v.len();
+    let mut i = 0usize;
+    while i < v.len() {
+        if v[i] == ':' {
+            colons += 1;
+            if colons == 2 {
+                rest_start = i + 1;
+                break;
+            }
+        }
+        i += 1;
+    }
+    // rest = after second colon; take chars before the first ": " in rest, then trim.
+    let mut take_end = v.len();
+    let mut j = rest_start;
+    while j + 1 < v.len() {
+        if v[j] == ':' && v[j + 1] == ' ' {
+            take_end = j;
+            break;
+        }
+        j += 1;
+    }
+    if take_end < rest_start {
+        take_end = rest_start;
+    }
+    trim_str(&chars_to_string(&v, rest_start, take_end))
+}
+
+fn normalize_name(s: &str) -> String {
+    let v = chars_of(s);
+    let mut start = 0usize;
+    let mut end = v.len();
+    while start < end && is_ws(v[start]) {
+        start += 1;
+    }
+    while end > start && is_ws(v[end - 1]) {
+        end -= 1;
+    }
+    let mut out = String::new();
+    let mut i = start;
+    while i < end {
+        let c = v[i];
+        if c == '_' || c == ' ' {
+            out.push('-');
+        } else {
+            out.push(c.to_ascii_lowercase());
+        }
+        i += 1;
+    }
+    out
+}
+
+fn has_run(name: &str, needle: &str) -> bool {
+    let mut padded = String::from("-");
+    padded.push_str(name);
+    padded.push('-');
+    let mut target = String::from("-");
+    target.push_str(needle);
+    target.push('-');
+    padded.contains(&target)
+}
+
+fn table_repo(name: &str) -> Option<String> {
+    let n = normalize_name(name);
+    let mut found: Option<String> = None;
+    for pair in NAME_TABLE.iter() {
+        if found.is_none() && has_run(&n, pair.0) {
+            let mut repo = String::from("Hermes-cli-rs/");
+            repo.push_str(pair.1);
+            found = Some(repo);
+        }
+    }
+    found
+}
+
+fn is_gateway_root(root: &str) -> bool {
+    for r in GATEWAY_LOGGER_ROOTS.iter() {
+        if root == *r {
+            return true;
+        }
+    }
+    false
+}
+
+fn owning_repo(source: &str, signature: &str) -> String {
+    let logger = logger_of(signature);
+    if starts_with(&logger, "hermes_plugins.") {
+        // "hermes_plugins." is 15 chars.
+        let tail = after_prefix(&logger, 15);
+        let name = after_last_double_underscore(&tail);
+        match table_repo(&name) {
+            Some(repo) => return repo,
+            None => return String::from(APP_REPO),
+        }
+    }
+    if starts_with(&logger, "plugin/") {
+        let name = after_prefix(&logger, 7);
+        match table_repo(&name) {
+            Some(repo) => return repo,
+            None => return String::from(APP_REPO),
+        }
+    }
+    if source == "stack-sync" {
+        return String::from(STACK_REPO);
+    }
+    if source == "doctor" {
+        return String::from(POWERKIT_REPO);
+    }
+    if source == "android" || source == "desktop-log" || source == "config" {
+        return String::from(APP_REPO);
+    }
+    // root = logger.split('.').next().unwrap_or("")
+    let lv = chars_of(&logger);
+    let mut root_end = lv.len();
+    let mut i = 0usize;
+    while i < lv.len() {
+        if lv[i] == '.' {
+            root_end = i;
+            break;
+        }
+        i += 1;
+    }
+    let root = chars_to_string(&lv, 0, root_end);
+    if is_gateway_root(&root) {
+        return String::from(GATEWAY_REPO);
+    }
+    match table_repo(&logger) {
+        Some(repo) => repo,
+        None => String::from(APP_REPO),
+    }
+}
+
+// ---------------------------------------------------------------- wire decoding
+
+fn nibble(c: u8) -> Option<u8> {
+    if c >= b'0' && c <= b'9' {
+        Some(c - b'0')
+    } else if c >= b'a' && c <= b'f' {
+        Some(c - b'a' + 10)
+    } else {
+        None
+    }
+}
+
+fn unhex(s: &str) -> Result<String, &'static str> {
+    let b = s.as_bytes();
+    if b.len() % 2 != 0 {
+        return Err("bad_hex");
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let hi = match nibble(b[i]) {
+            Some(v) => v,
+            None => return Err("bad_hex"),
+        };
+        let lo = match nibble(b[i + 1]) {
+            Some(v) => v,
+            None => return Err("bad_hex"),
+        };
+        out.push(hi << 4 | lo);
+        i += 2;
+    }
+    match String::from_utf8(out) {
+        Ok(t) => Ok(t),
+        Err(_) => Err("bad_utf8"),
+    }
+}
+
+fn to_hex(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes().iter() {
+        let hi = (*b >> 4) & 0xf;
+        let lo = *b & 0xf;
+        out.push(hex_nibble(hi as u64));
+        out.push(hex_nibble(lo as u64));
+    }
+    out
+}
+
+struct Request {
+    source: String,
+    sev: String,
+    logger: String,
+    message: String,
+}
+
+fn parse(input: &str) -> Result<Request, &'static str> {
+    let body = match input.strip_suffix('\n') {
+        Some(b) => b,
+        None => return Err("bad_header"),
+    };
+    let mut lines = body.split('\n');
+    if lines.next() != Some("EF1 SIG") {
+        return Err("bad_header");
+    }
+    let src_line = match lines.next() {
+        Some(l) => l,
+        None => return Err("short_body"),
+    };
+    let src_hex = match src_line.strip_prefix("SRC ") {
+        Some(r) => r,
+        None => return Err("bad_src"),
+    };
+    let source = unhex(src_hex)?;
+    let sev_line = match lines.next() {
+        Some(l) => l,
+        None => return Err("short_body"),
+    };
+    let sev = match sev_line.strip_prefix("SEV ") {
+        Some(r) => r,
+        None => return Err("bad_sev"),
+    };
+    if sev != "error" && sev != "warning" {
+        return Err("bad_sev");
+    }
+    let logger_line = match lines.next() {
+        Some(l) => l,
+        None => return Err("short_body"),
+    };
+    let logger_hex = match logger_line.strip_prefix("LOGGER ") {
+        Some(r) => r,
+        None => return Err("bad_logger"),
+    };
+    let logger = unhex(logger_hex)?;
+    let msg_line = match lines.next() {
+        Some(l) => l,
+        None => return Err("short_body"),
+    };
+    let msg_hex = match msg_line.strip_prefix("MSG ") {
+        Some(r) => r,
+        None => return Err("bad_msg"),
+    };
+    let message = unhex(msg_hex)?;
+    if lines.next().is_some() {
+        return Err("trailing_data");
+    }
+    Ok(Request {
+        source,
+        sev: String::from(sev),
+        logger,
+        message,
+    })
+}
+
+// ---------------------------------------------------------------- entry
+
+fn handle(input: &str) -> String {
+    match parse(input) {
+        Err(code) => {
+            let mut out = String::from("ERR ");
+            out.push_str(code);
+            out
+        }
+        Ok(req) => {
+            let sig = make_signature(&req.source, &req.sev, &req.logger, &req.message);
+            let id = entry_id(&sig);
+            let repo = owning_repo(&req.source, &sig);
+            let mut out = String::from("OK ");
+            out.push_str(&to_hex(&sig));
+            out.push(' ');
+            out.push_str(&to_hex(&id));
+            out.push(' ');
+            out.push_str(&to_hex(&repo));
+            out
+        }
+    }
+}
+
+fn main() -> io::Result<ExitCode> {
+    let mut buf: Vec<u8> = Vec::new();
+    io::stdin().take((MAX_INPUT + 1) as u64).read_to_end(&mut buf)?;
+    // Size first: the read window can cut a multi-byte character, and an oversized body must be
+    // `too_large` whatever its boundary bytes are (WIRE.md).
+    let line = if buf.len() > MAX_INPUT {
+        String::from("ERR too_large")
+    } else {
+        match String::from_utf8(buf) {
+            Ok(s) => handle(&s),
+            Err(_) => String::from("ERR bad_utf8"),
+        }
+    };
+    let mut out = io::stdout();
+    out.write_all(line.as_bytes())?;
+    out.write_all(b"\n")?;
+    Ok(ExitCode::SUCCESS)
+}

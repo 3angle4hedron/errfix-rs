@@ -12,6 +12,8 @@ pub mod github;
 pub mod job;
 pub mod model;
 pub mod paths;
+pub mod rattle_integration;
+pub mod rattle_wire;
 pub mod render;
 pub mod repomap;
 pub mod scan;
