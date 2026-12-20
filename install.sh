@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install errfix-rs: build (or fetch) the Rust `errfix` binary into ~/.local/bin, install the
-# OG Lobotomy Labs plugin `errfix` (slash /errors, dashboard routes + page, native desktop half), and
+# OG Lobotomy plugin `errfix` (slash /errors, dashboard routes + page, native desktop half), and
 # the engineering/errfix skill. Safe to run again; never touches secrets.
 #
 # PREFIX overrides ~/.local; LOBOTOMY_HOME overrides ~/.lobotomy; ERRFIX_SKILLS_DIR overrides
@@ -52,7 +52,7 @@ chmod 755 "$prefix/bin/errfix.new"
 mv -f "$prefix/bin/errfix.new" "$prefix/bin/errfix"
 echo "   $prefix/bin/errfix ($version)"
 
-echo "== install Lobotomy Labs plugin"
+echo "== install Lobotomy plugin"
 plugin_dst="$lobotomy_home/plugins/errfix"
 mkdir -p "$plugin_dst/dashboard/dist" "$plugin_dst/desktop"
 cp "$here/plugin/plugin.yaml" "$plugin_dst/"
