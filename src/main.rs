@@ -16,7 +16,7 @@ use std::process::ExitCode;
 #[command(
     name = "errfix",
     version,
-    about = "Report errors for Hermes and fix them: scan logs/config/doctor/plugins, fast-path known fixes, agent work orders for the rest"
+    about = "Report errors for Lobotomy Labs and fix them: scan logs/config/doctor/plugins, fast-path known fixes, agent work orders for the rest"
 )]
 struct Cli {
     #[command(subcommand)]

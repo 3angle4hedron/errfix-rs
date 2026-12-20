@@ -1,4 +1,4 @@
-//! Fix jobs: fast-path application plus the agent path (`hermes -z <SPEC.md>`).
+//! Fix jobs: fast-path application plus the agent path (`lobotomy -z <SPEC.md>`).
 //!
 //! * `run_fix` plans or applies fixes for one id or all open errors.
 //! * Each job is tracked in `~/.local/share/errfix/jobs.json`; agent jobs get a directory
@@ -180,8 +180,8 @@ pub fn build_spec(entry: &ErrorEntry, roots: &Roots, job_dir: &Path, job_id: &st
     format!(
         r#"# Errfix work order: {job_id}
 
-You are the errfix repair agent. Diagnose one reported Hermes error and apply the minimal fix.
-Work only on this host, in the user's Hermes areas. Never touch secrets.
+You are the errfix repair agent. Diagnose one reported Lobotomy Labs error and apply the minimal fix.
+Work only on this host, in the user's Lobotomy Labs areas. Never touch secrets.
 
 ## Error
 - id: {id}
@@ -201,10 +201,10 @@ Work only on this host, in the user's Hermes areas. Never touch secrets.
 
 ## Rules
 1. **Diagnose first.** Read the files named in the detail; confirm the cause before editing anything.
-2. **Minimal fix only.** Edit files under `~/.hermes` (config.yaml, plugins, scripts, hooks) or the
+2. **Minimal fix only.** Edit files under `~/.lobotomy` (config.yaml, plugins, scripts, hooks) or the
    relevant Lobotomy stack part under `~/projects` only when the error comes from that part. Never
-   delete user data; move anything replaced to `~/.hermes/attic/` instead.
-3. **Never read, print or copy secrets.** Do not open or modify `~/.hermes/.env`, `auth.json`,
+   delete user data; move anything replaced to `~/.lobotomy/attic/` instead.
+3. **Never read, print or copy secrets.** Do not open or modify `~/.lobotomy/.env`, `auth.json`,
    credential stores or api keys, and do not paste tokens into logs, prompts or files. If a secret
    is the cause, ask the human to rotate it.
 4. **Verification is mandatory.** After the fix, re-run the check that surfaces this error (for
@@ -447,7 +447,7 @@ fn runner_program() -> String {
     std::env::var("ERRFIX_RUNNER")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "hermes".to_string())
+        .unwrap_or_else(|| "lobotomy".to_string())
 }
 
 fn spawn_agent_job(roots: &Roots, jobs: &mut JobStore, entry: &ErrorEntry) -> Result<Job, String> {
@@ -763,7 +763,7 @@ mod tests {
     fn fastpath_fix_marks_resolved_and_records_job() {
         let dir = tempdir().unwrap();
         let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
-        fs::create_dir_all(roots.hermes_dir()).unwrap();
+        fs::create_dir_all(roots.lobotomy_dir()).unwrap();
         fs::write(
             roots.config_yaml(),
             "webapp:\n  public_url: https://x.ts.net\ndashboard:\n  port: 9120\n",
@@ -823,7 +823,7 @@ mod tests {
         let script = fake_runner(
             dir.path(),
             &format!(
-                "for a in \"$@\"; do last=\"$a\"; done; dir=$(dirname \"$last\")\ngrep -v 'mystery crash' {:?} > \"$dir/gw.tmp\"; mv \"$dir/gw.tmp\" {:?}\nprintf '{{\"status\":\"fixed\",\"reason\":\"edited log\",\"files\":[\"~/.hermes/logs/gateway.log\"],\"verified\":true}}' > \"$dir/RESULT.json\"\necho ERRFIX-DONE\n",
+                "for a in \"$@\"; do last=\"$a\"; done; dir=$(dirname \"$last\")\ngrep -v 'mystery crash' {:?} > \"$dir/gw.tmp\"; mv \"$dir/gw.tmp\" {:?}\nprintf '{{\"status\":\"fixed\",\"reason\":\"edited log\",\"files\":[\"~/.lobotomy/logs/gateway.log\"],\"verified\":true}}' > \"$dir/RESULT.json\"\necho ERRFIX-DONE\n",
                 log_path.display().to_string(),
                 log_path.display().to_string(),
             ),

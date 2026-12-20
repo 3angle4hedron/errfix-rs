@@ -1,16 +1,16 @@
 #!/bin/sh
 # Install errfix-rs: build (or fetch) the Rust `errfix` binary into ~/.local/bin, install the
-# OG Hermes plugin `errfix` (slash /errors, dashboard routes + page, native desktop half), and
+# OG Lobotomy Labs plugin `errfix` (slash /errors, dashboard routes + page, native desktop half), and
 # the engineering/errfix skill. Safe to run again; never touches secrets.
 #
-# PREFIX overrides ~/.local; HERMES_HOME overrides ~/.hermes; ERRFIX_SKILLS_DIR overrides
-# ~/.agents/skills/engineering; ERRFIX_DESKTOP_PLUGINS overrides ~/.hermes/desktop-plugins.
+# PREFIX overrides ~/.local; LOBOTOMY_HOME overrides ~/.lobotomy; ERRFIX_SKILLS_DIR overrides
+# ~/.agents/skills/engineering; ERRFIX_DESKTOP_PLUGINS overrides ~/.lobotomy/desktop-plugins.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
-hermes_home=${HERMES_HOME:-$HOME/.hermes}
+lobotomy_home=${LOBOTOMY_HOME:-$HOME/.lobotomy}
 skills_dir=${ERRFIX_SKILLS_DIR:-$HOME/.agents/skills/engineering}
-desktop_dir=${ERRFIX_DESKTOP_PLUGINS:-$hermes_home/desktop-plugins}
+desktop_dir=${ERRFIX_DESKTOP_PLUGINS:-$lobotomy_home/desktop-plugins}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -n 1)
 
 prebuilt() {
@@ -52,8 +52,8 @@ chmod 755 "$prefix/bin/errfix.new"
 mv -f "$prefix/bin/errfix.new" "$prefix/bin/errfix"
 echo "   $prefix/bin/errfix ($version)"
 
-echo "== install Hermes plugin"
-plugin_dst="$hermes_home/plugins/errfix"
+echo "== install Lobotomy Labs plugin"
+plugin_dst="$lobotomy_home/plugins/errfix"
 mkdir -p "$plugin_dst/dashboard/dist" "$plugin_dst/desktop"
 cp "$here/plugin/plugin.yaml" "$plugin_dst/"
 cp "$here/plugin/__init__.py" "$plugin_dst/"
@@ -74,8 +74,8 @@ mkdir -p "$skills_dir/errfix"
 cp "$here/skills/errfix/SKILL.md" "$skills_dir/errfix/SKILL.md"
 echo "   $skills_dir/errfix/SKILL.md"
 
-if command -v hermes >/dev/null 2>&1; then
-  hermes plugins enable errfix >/dev/null 2>&1 || true
+if command -v lobotomy >/dev/null 2>&1; then
+  lobotomy plugins enable errfix >/dev/null 2>&1 || true
 fi
 
 echo

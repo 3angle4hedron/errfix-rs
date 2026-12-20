@@ -6,12 +6,12 @@
 
 use crate::model::ErrorEntry;
 
-/// Owner of the Rust Hermes app and of every error nothing narrower claims.
-pub const APP_REPO: &str = "Lobotomy-Labs/Hermes-Agent-Rs";
+/// Owner of the Rust Lobotomy Labs app and of every error nothing narrower claims.
+pub const APP_REPO: &str = "Lobotomy-Labs/agent-rs";
 /// Private fix repo for the Python gateway tree (upstream checkout; its remote is not ours).
 pub const GATEWAY_REPO: &str = "Lobotomy-Labs/guild-gateway-fixes";
 const STACK_REPO: &str = "Lobotomy-Labs/lobotomy-stack";
-const POWERKIT_REPO: &str = "Lobotomy-Labs/hermes-powerkit";
+const POWERKIT_REPO: &str = "Lobotomy-Labs/powerkit";
 
 /// Python logger roots that live in the gateway checkout.
 const GATEWAY_LOGGER_ROOTS: [&str; 9] = [
@@ -19,10 +19,10 @@ const GATEWAY_LOGGER_ROOTS: [&str; 9] = [
     "tui_gateway",
     "tools",
     "agent",
-    "hermes_cli",
+    "lobotomy_cli",
     "persistence",
     "cron",
-    "hermes_state",
+    "lobotomy_state",
     "run_agent",
 ];
 
@@ -35,12 +35,12 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("errfix", "errfix-rs"),
     ("host-exec", "host-exec-rs"),
     ("community-build", "community-build-rs"),
-    ("hermes-parity", "hermes-parity-rs"),
-    ("hermes-port", "hermes-port-rs"),
-    ("hermes-backup", "hermes-backup-rs"),
-    ("littlebit", "littlebit-hermes-rs"),
+    ("lobotomy-parity", "parity-rs"),
+    ("lobotomy-port", "port-rs"),
+    ("lobotomy-backup", "backup-rs"),
+    ("littlebit", "littlebit-rs"),
     ("powerkit-android", "powerkit-android"),
-    ("powerkit", "hermes-powerkit"),
+    ("powerkit", "powerkit"),
     ("stack-sync", "lobotomy-stack"),
     ("imgrid", "imgrid-rs"),
     ("token-spend", "token-spend-rs"),
@@ -62,7 +62,7 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("researcher-loop", "researcher-loop-rs"),
     ("bot-avatars", "bot-avatars-rs"),
     ("audit-agent", "audit-agent-rs"),
-    ("hermes-tui", "hermes-tui-rs"),
+    ("lobotomy-tui", "tui-rs"),
 ];
 
 fn normalize(s: &str) -> String {
@@ -89,13 +89,13 @@ fn logger_of(entry: &ErrorEntry) -> &str {
     let _source = parts.next();
     let _severity = parts.next();
     let rest = parts.next().unwrap_or("");
-    // `plugin/hermes-crm: ...`, `gateway.run: ...`, `stack-sync check: ...`
+    // `plugin/lobotomy-crm: ...`, `gateway.run: ...`, `stack-sync check: ...`
     rest.split(": ").next().unwrap_or("").trim()
 }
 
-/// Plugin name from a `hermes_plugins.<category>__<name>` logger.
+/// Plugin name from a `lobotomy_plugins.<category>__<name>` logger.
 fn plugin_logger_name(logger: &str) -> Option<&str> {
-    let tail = logger.strip_prefix("hermes_plugins.")?;
+    let tail = logger.strip_prefix("lobotomy_plugins.")?;
     Some(tail.rsplit("__").next().unwrap_or(tail))
 }
 
@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(repo("plugin", "plugin:error:plugin/errfix: x"), "Lobotomy-Labs/errfix-rs");
         assert_eq!(repo("plugin", "plugin:error:plugin/lobby: x"), "Lobotomy-Labs/lobby-hub-rs");
         assert_eq!(repo("plugin", "plugin:error:plugin/nedo: x"), "Lobotomy-Labs/nedo-strix-rs");
-        assert_eq!(repo("plugin", "plugin:error:plugin/hermes-crm: x"), APP_REPO);
+        assert_eq!(repo("plugin", "plugin:error:plugin/lobotomy-crm: x"), APP_REPO);
     }
 
     #[test]
@@ -184,14 +184,14 @@ mod tests {
         assert_eq!(
             repo(
                 "gateway-log",
-                "gateway-log:warning:hermes_plugins.autonomous_ai_agents__lobby: x"
+                "gateway-log:warning:lobotomy_plugins.autonomous_ai_agents__lobby: x"
             ),
             "Lobotomy-Labs/lobby-hub-rs"
         );
         assert_eq!(
             repo(
                 "gateway-log",
-                "gateway-log:warning:hermes_plugins.autonomous_ai_agents__agent_checkpoint: x"
+                "gateway-log:warning:lobotomy_plugins.autonomous_ai_agents__agent_checkpoint: x"
             ),
             APP_REPO
         );
@@ -200,10 +200,10 @@ mod tests {
     #[test]
     fn collectors_with_their_own_owner() {
         assert_eq!(repo("stack-sync", "stack-sync:error:stack-sync check: x"), STACK_REPO);
-        assert_eq!(repo("doctor", "doctor:error:hermes-powerkit doctor: x"), POWERKIT_REPO);
+        assert_eq!(repo("doctor", "doctor:error:powerkit doctor: x"), POWERKIT_REPO);
         assert_eq!(repo("android", "android:error:AndroidRuntime: x"), APP_REPO);
         assert_eq!(repo("config", "config:error:config: x"), APP_REPO);
-        assert_eq!(repo("desktop-log", "desktop-log:error:hermes_desktop: x"), APP_REPO);
+        assert_eq!(repo("desktop-log", "desktop-log:error:lobotomy_desktop: x"), APP_REPO);
     }
 
     #[test]

@@ -24,7 +24,7 @@ pub const LABELS: [(&str, &str, &str); 3] = [
 ];
 
 /// Default repository when no flag, env variable, config or git remote names one.
-pub const DEFAULT_REPO: &str = "Lobotomy-Labs/Hermes-Agent-Rs";
+pub const DEFAULT_REPO: &str = "Lobotomy-Labs/agent-rs";
 
 /// Identities to scrub from text: the local username and hostname.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1078,7 +1078,7 @@ mod tests {
             severity: Severity::Error,
             signature,
             title: "failed to open config".into(),
-            detail: "Traceback: cannot read /home/alice/.hermes/config.yaml on host workstation\
+            detail: "Traceback: cannot read /home/alice/.lobotomy/config.yaml on host workstation\
                      \ntoken=ghp_abcdefghijklmnopqrstuvwxyz0123456789\
                      \nAuthorization: Bearer sk-1234567890abcdefghij\
                      \ncontact alice@example.com user=alice host=workstation\
@@ -1122,9 +1122,9 @@ mod tests {
     #[test]
     fn sanitize_keeps_system_paths_and_relative_info() {
         let ctx = SanitizeContext::new(Some("alice"), Some("workstation"));
-        let out = sanitize("error at /usr/bin/hermes in ~/.hermes/logs/gateway.log", &ctx);
-        assert!(out.contains("/usr/bin/hermes"), "{out}");
-        assert!(out.contains("~/.hermes/logs/gateway.log"), "{out}");
+        let out = sanitize("error at /usr/bin/lobotomy in ~/.lobotomy/logs/gateway.log", &ctx);
+        assert!(out.contains("/usr/bin/lobotomy"), "{out}");
+        assert!(out.contains("~/.lobotomy/logs/gateway.log"), "{out}");
     }
 
     #[test]
@@ -1182,7 +1182,7 @@ mod tests {
             parse_github_remote("https://github.com/Lobotomy-Labs/errfix-rs").as_deref(),
             Some("Lobotomy-Labs/errfix-rs")
         );
-        assert_eq!(DEFAULT_REPO, "Lobotomy-Labs/Hermes-Agent-Rs");
+        assert_eq!(DEFAULT_REPO, "Lobotomy-Labs/agent-rs");
     }
 
     #[test]
@@ -1192,18 +1192,18 @@ mod tests {
         let mut e = entry();
         e.source = "plugin".into();
         e.signature =
-            make_signature("plugin", Severity::Error, "plugin/hermes-crm", "failed to load");
+            make_signature("plugin", Severity::Error, "plugin/lobotomy-crm", "failed to load");
         let ctx = SanitizeContext::new(Some("alice"), Some("workstation"));
         let out =
             publish(&e, &GithubOptions { repo: None, dry_run: false, offline: true }, &roots, &ctx)
                 .unwrap();
         assert_eq!(out.action, "queued");
-        assert_eq!(out.repo, "Lobotomy-Labs/Hermes-Agent-Rs");
+        assert_eq!(out.repo, "Lobotomy-Labs/agent-rs");
         let path = out.outbox_path.clone().unwrap();
         assert!(std::path::Path::new(&path).is_file(), "{path}");
         let value: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["repo"], "Lobotomy-Labs/Hermes-Agent-Rs");
+        assert_eq!(value["repo"], "Lobotomy-Labs/agent-rs");
         assert_eq!(value["labels"], serde_json::json!(["bug", "errfix", "auto-fix"]));
         assert!(value["body"].as_str().unwrap().contains("errfix-signature:"));
         assert!(!value["body"].as_str().unwrap().contains("/home/alice"));

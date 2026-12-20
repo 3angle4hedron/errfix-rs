@@ -50,7 +50,7 @@ hash of the signature. Stable across runs, platforms and sessions.
 
 ## Fast paths
 
-Automatic fast paths only edit `~/.hermes/config.yaml`: the original is copied to
+Automatic fast paths only edit `~/.lobotomy/config.yaml`: the original is copied to
 `~/.local/share/errfix/backups/config.yaml.bak-errfix-<ts>`, the file is rewritten atomically
 (0600), then re-read to verify the key is gone. Manual fast paths never touch files; they return
 `needs-human` with the exact command and are stored as a job. Fast paths are never sent to the
@@ -59,7 +59,7 @@ agent.
 ## Jobs
 
 Agent jobs live in `~/.local/share/errfix/jobs/<job-id>/` with `SPEC.md` (work order, redacted)
-and `agent.log` (runner stdout/stderr). The runner is `hermes -z <spec>` (override with
+and `agent.log` (runner stdout/stderr). The runner is `lobotomy -z <spec>` (override with
 `ERRFIX_RUNNER` for tests). `RESULT.json` drives reconciliation:
 
 - `fixed` → for file sources an offline re-scan of that source decides resolved vs failed; for
@@ -69,12 +69,12 @@ and `agent.log` (runner stdout/stderr). The runner is `hermes -z <spec>` (overri
 
 ## UI surfaces
 
-- **OG Hermes plugin** (`plugin/`) — Python glue only: slash `/errors`, CLI pass-through,
+- **OG Lobotomy Labs plugin** (`plugin/`) — Python glue only: slash `/errors`, CLI pass-through,
   FastAPI routes under `/api/plugins/errfix`, web dashboard bundle `dashboard/dist/index.js`
   registered as `/errors`, and native desktop ESM `desktop/plugin.js` registering a page, a
   sidebar row (`Report errors`), and a palette command. All logic lives in the Rust binary;
   the plugin validates ids and forwards argv (no shell).
-- **Rust Hermes** (`hermes-mobile` screen) — calls `errfix scan --json`, `errfix fix <id>
+- **Rust Lobotomy Labs** (`agent-rs` screen) — calls `errfix scan --json`, `errfix fix <id>
   --dry-run|--yes`, `errfix fix --status --json` by fixed argv on a background thread; phone
   runs them through the gateway `cli.exec` RPC.
-- **hermes-tui-rs** — `/errors` command runs `errfix scan --json` and prints a compact list.
+- **tui-rs** — `/errors` command runs `errfix scan --json` and prints a compact list.

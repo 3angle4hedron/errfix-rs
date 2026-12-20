@@ -1,7 +1,7 @@
 # Contributing
 
 - Rust only for logic (clap, serde, chrono are the dependencies). Python exists only as glue in
-  the OG Hermes plugin; keep it thin and argument-validated.
+  the OG Lobotomy Labs plugin; keep it thin and argument-validated.
 - Run before a PR:
 
 ```sh

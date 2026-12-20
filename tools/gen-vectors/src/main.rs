@@ -13,12 +13,12 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("errfix", "errfix-rs"),
     ("host-exec", "host-exec-rs"),
     ("community-build", "community-build-rs"),
-    ("hermes-parity", "hermes-parity-rs"),
-    ("hermes-port", "hermes-port-rs"),
-    ("hermes-backup", "hermes-backup-rs"),
-    ("littlebit", "littlebit-hermes-rs"),
+    ("lobotomy-parity", "parity-rs"),
+    ("lobotomy-port", "port-rs"),
+    ("lobotomy-backup", "backup-rs"),
+    ("littlebit", "littlebit-rs"),
     ("powerkit-android", "powerkit-android"),
-    ("powerkit", "hermes-powerkit"),
+    ("powerkit", "powerkit"),
     ("stack-sync", "lobotomy-stack"),
     ("imgrid", "imgrid-rs"),
     ("token-spend", "token-spend-rs"),
@@ -40,7 +40,7 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("researcher-loop", "researcher-loop-rs"),
     ("bot-avatars", "bot-avatars-rs"),
     ("audit-agent", "audit-agent-rs"),
-    ("hermes-tui", "hermes-tui-rs"),
+    ("lobotomy-tui", "tui-rs"),
 ];
 
 const GATEWAY_ROOTS: [&str; 9] = [
@@ -48,10 +48,10 @@ const GATEWAY_ROOTS: [&str; 9] = [
     "tui_gateway",
     "tools",
     "agent",
-    "hermes_cli",
+    "lobotomy_cli",
     "persistence",
     "cron",
-    "hermes_state",
+    "lobotomy_state",
     "run_agent",
 ];
 
@@ -76,7 +76,7 @@ fn main() {
         expect
     };
 
-    // --- repo map: every name-table entry through plugin/<name> and hermes_plugins.__
+    // --- repo map: every name-table entry through plugin/<name> and lobotomy_plugins.__
     for (needle, repo) in NAME_TABLE {
         let expect = add(
             &format!("plugin-name-{needle}"),
@@ -93,7 +93,7 @@ fn main() {
             &format!("plugin-logger-{needle}"),
             "gateway-log",
             "warning",
-            &format!("hermes_plugins.autonomous_ai_agents__{needle}"),
+            &format!("lobotomy_plugins.autonomous_ai_agents__{needle}"),
             "logger failure",
         );
         assert!(
@@ -124,24 +124,24 @@ fn main() {
     add("source-stack-sync", "stack-sync", "error", "drift.run", "drift found");
     add("source-stack-sync-table-logger", "stack-sync", "error", "stack-sync check", "drift found");
     add("source-doctor", "doctor", "error", "probe.run", "probe failed");
-    add("source-doctor-table-logger", "doctor", "error", "hermes-powerkit doctor", "probe failed");
+    add("source-doctor-table-logger", "doctor", "error", "powerkit doctor", "probe failed");
     add("source-android", "android", "error", "AndroidRuntime", "FATAL EXCEPTION");
     add("source-config", "config", "error", "config", "bad yaml");
-    add("source-desktop-log", "desktop-log", "error", "hermes_desktop", "window gone");
+    add("source-desktop-log", "desktop-log", "error", "lobotomy_desktop", "window gone");
     add("source-journal-unknown-logger", "journal", "warning", "systemd", "unit degraded");
     add("source-gateway-log-unknown-logger", "gateway-log", "error", "somethingelse", "x");
     add("source-plugin-empty-name", "plugin", "error", "plugin/", "x");
-    add("source-plugin-unknown", "plugin", "error", "plugin/hermes-crm", "x");
+    add("source-plugin-unknown", "plugin", "error", "plugin/lobotomy-crm", "x");
     add("source-plugin-uppercase", "plugin", "error", "plugin/ERRFIX", "x");
     add("source-plugin-underscore", "plugin", "error", "plugin/Lobby_Multiplayer", "x");
 
     // --- repo map: logger prefix variants and boundary cases
     add("logger-plugin-prefix", "plugin", "error", "plugin/errfix", "x");
     add("logger-plugin-space", "plugin", "error", "plugin/lobby-hub", "x");
-    add("logger-hermes-plugin-unknown", "gateway-log", "warning", "hermes_plugins.cat__agent_checkpoint", "x");
-    add("logger-hermes-plugin-multi", "gateway-log", "warning", "hermes_plugins.cat__sub__errfix", "x");
-    add("logger-hermes-plugin-nocat", "gateway-log", "warning", "hermes_plugins.errfix", "x");
-    add("logger-hermes-plugin-prefix-only", "gateway-log", "warning", "hermes_plugins.", "x");
+    add("logger-lobotomy-plugin-unknown", "gateway-log", "warning", "lobotomy_plugins.cat__agent_checkpoint", "x");
+    add("logger-lobotomy-plugin-multi", "gateway-log", "warning", "lobotomy_plugins.cat__sub__errfix", "x");
+    add("logger-lobotomy-plugin-nocat", "gateway-log", "warning", "lobotomy_plugins.errfix", "x");
+    add("logger-lobotomy-plugin-prefix-only", "gateway-log", "warning", "lobotomy_plugins.", "x");
     add("logger-gateway-root-no-dot", "gateway-log", "error", "gateway", "x");
     add("logger-gateway-root-partial", "gateway-log", "error", "gatewayx", "x");
     add("logger-gateway-sub", "gateway-log", "error", "gateway.platforms.api_server", "x");
@@ -160,7 +160,7 @@ fn main() {
 
     // --- repo map: winning precedence
     add("precedence-plugin-over-source", "doctor", "error", "plugin/errfix", "x");
-    add("precedence-hermes-plugin-over-source", "stack-sync", "error", "hermes_plugins.cat__lobby", "x");
+    add("precedence-lobotomy-plugin-over-source", "stack-sync", "error", "lobotomy_plugins.cat__lobby", "x");
     add("precedence-source-over-gateway-root", "config", "error", "gateway.run", "x");
     add("precedence-source-over-table", "desktop-log", "error", "errfix", "x");
     add("precedence-gateway-root-over-table", "gateway-log", "error", "gateway.errfix", "x");

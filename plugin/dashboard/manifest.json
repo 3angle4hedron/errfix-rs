@@ -1,7 +1,7 @@
 {
   "name": "errfix",
   "label": "Report errors",
-  "description": "Report errors for Hermes: scan gateway.log, journald, the desktop log, plugin load failures, config issues and doctor/stack-sync failures; dedupe by signature; fast-path known fixes and agent work orders that diagnose and repair the rest",
+  "description": "Report errors for Lobotomy Labs: scan gateway.log, journald, the desktop log, plugin load failures, config issues and doctor/stack-sync failures; dedupe by signature; fast-path known fixes and agent work orders that diagnose and repair the rest",
   "icon": "Wrench",
   "version": "0.1.0",
   "tab": {
@@ -18,8 +18,8 @@
   "entry": "dist/index.js",
   "api": "plugin_api.py",
   "auto": {
-    "description": "Report errors for Hermes: scan logs, journal, plugin load failures, config issues and doctor failures; show the list, fix a known error, or spawn the repair agent",
-    "intent": "report Hermes errors, list open errors, fix a reported error",
+    "description": "Report errors for Lobotomy Labs: scan logs, journal, plugin load failures, config issues and doctor failures; show the list, fix a known error, or spawn the repair agent",
+    "intent": "report Lobotomy Labs errors, list open errors, fix a reported error",
     "always": false,
     "triggers": [
       "error",

@@ -1,7 +1,7 @@
-// Report errors — native Hermes Desktop plugin.
+// Report errors — native Lobotomy Labs Desktop plugin.
 // Plain ESM, no build step. Backend: plugin_api.py routes under /api/plugins/errfix via ctx.rest.
 // Registers a main page (/errors), a sidebar row labelled "Report errors", and a palette command.
-import { ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA, host } from '@hermes/plugin-sdk'
+import { ROUTES_AREA, SIDEBAR_NAV_AREA, PALETTE_AREA, host } from '@lobotomy/plugin-sdk'
 import { useState, useEffect, useCallback } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 

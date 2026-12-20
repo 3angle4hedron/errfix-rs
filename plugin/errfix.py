@@ -1,4 +1,4 @@
-"""Logic for the errfix Hermes plugin: thin wrapper over the Rust `errfix` binary.
+"""Logic for the errfix Lobotomy Labs plugin: thin wrapper over the Rust `errfix` binary.
 
 Every subprocess call uses an argv list (never a shell) and validates ids first. Every
 function returns ``{"ok": True, "data": ...}`` or ``{"ok": False, "error": ..., "hint": ...}``

@@ -1,13 +1,13 @@
 ---
 name: errfix
-description: Use when asked to report Hermes errors, list open errors, fix a failing config/plugin/log error, or show the Report errors list — run the errfix CLI/plugin and report real output.
+description: Use when asked to report Lobotomy Labs errors, list open errors, fix a failing config/plugin/log error, or show the Report errors list — run the errfix CLI/plugin and report real output.
 version: 1.0.0
 author: errfix-rs contributors
 license: MIT OR Apache-2.0
 metadata:
-  hermes:
-    tags: [errfix, errors, diagnostics, logs, doctor, fix, hermes]
-    related_skills: [hermes-agent, hermes-powerkit]
+  lobotomy:
+    tags: [errfix, errors, diagnostics, logs, doctor, fix, lobotomy]
+    related_skills: [lobotomy-agent, powerkit]
 ---
 
 # errfix — report errors and fix them
@@ -20,9 +20,9 @@ metadata:
 - **Resolved means re-checked.** A fast path is resolved after its own verification (file
   re-read). An agent fix is resolved only when `RESULT.json` says `fixed` and the file source
   re-scan is clean; otherwise the job is `failed` and the error stays open.
-- **Never touch secrets.** Do not read or print `~/.hermes/.env`, `auth.json`, keys or tokens.
+- **Never touch secrets.** Do not read or print `~/.lobotomy/.env`, `auth.json`, keys or tokens.
   Auth/401 errors are `needs-human` with the exact command for the operator.
-- **Backups first.** Automatic fast paths edit only `~/.hermes/config.yaml`, after writing
+- **Backups first.** Automatic fast paths edit only `~/.lobotomy/config.yaml`, after writing
   `~/.local/share/errfix/backups/config.yaml.bak-errfix-<ts>`. Manual fast paths never edit.
 
 ## Commands
@@ -39,9 +39,9 @@ errfix resolve <id> --note "…"                       # mark resolved by hand
 ```
 
 Forms: slash `/errors` (list), `/errors report <id>`, `/errors github <id>`, `/errors dry <id>`,
-`/errors fix <id>`, `/errors fix --all`, `/errors status` · CLI `hermes errfix …` · dashboard
+`/errors fix <id>`, `/errors fix --all`, `/errors status` · CLI `lobotomy errfix …` · dashboard
 page `/errors` and desktop sidebar **Report errors** (row **GitHub** and detail **Report to
-GitHub** buttons) · Rust Hermes Report errors screen (Fix / Dry / GitHub / Report to GitHub) ·
+GitHub** buttons) · Rust Lobotomy Labs Report errors screen (Fix / Dry / GitHub / Report to GitHub) ·
 routes `GET /api/plugins/errfix/errors`, `POST /api/plugins/errfix/fix`,
 `POST /api/plugins/errfix/github`, `GET /api/plugins/errfix/jobs`.
 
@@ -50,17 +50,17 @@ routes `GET /api/plugins/errfix/errors`, `POST /api/plugins/errfix/fix`,
 `errfix report-github <id>` builds a scrubbed issue (paths → `~`/`<path>`, user/host/email/token
 → placeholders) and calls `gh` (keyring login or `GITHUB_TOKEN`). Labels `bug`, `errfix`,
 `auto-fix`; dedupes by `<!-- errfix-signature: sha256 -->` and comments on the matching open
-issue. Repo: `--repo` > `ERRFIX_GITHUB_REPO` > config > `Hermes-Agent-Rs` for `plugin`/`config`
-errors > git `origin` > `Lobotomy-Labs/Hermes-Agent-Rs`. `--offline` / network failure queues to
+issue. Repo: `--repo` > `ERRFIX_GITHUB_REPO` > config > `agent-rs` for `plugin`/`config`
+errors > git `origin` > `Lobotomy-Labs/agent-rs`. `--offline` / network failure queues to
 `~/.local/share/errfix/outbox/<sha>.json` (`action: queued`); `errfix outbox --flush` sends when
 online.
 
 ## Sources scanned
 
-`gateway-log` (~/.hermes/logs/gateway.log), `journal` (user unit `hermes-gateway`, last 7 days),
-`desktop-log` (~/.hermes/logs/hermes-rs-desktop.log incl. panics), `plugin` (`hermes plugins
+`gateway-log` (~/.lobotomy/logs/gateway.log), `journal` (user unit `lobotomy-gateway`, last 7 days),
+`desktop-log` (~/.lobotomy/logs/lobotomy-rs-desktop.log incl. panics), `plugin` (`lobotomy plugins
 list --json` failures), `config` (dashboard `/api/config/issues`; skipped if unauthenticated),
-`doctor` (`hermes-powerkit doctor`), `stack-sync` (`stack-sync check`), optional `android`
+`doctor` (`powerkit doctor`), `stack-sync` (`stack-sync check`), optional `android`
 (`adb logcat` when `ERRFIX_ANDROID_LOGCAT=1`). `--offline` reads only the two log files.
 
 ## Known fast paths
@@ -74,8 +74,8 @@ list --json` failures), `config` (dashboard `/api/config/issues`; skipped if una
 ## Agent path
 
 Anything without a fast path gets a redacted `SPEC.md` under `~/.local/share/errfix/jobs/<job>/`
-and a detached `hermes -z SPEC.md` run. The agent must diagnose, make the minimal fix under
-`~/.hermes` (or the relevant stack part), verify and quote real output, then write `RESULT.json`
+and a detached `lobotomy -z SPEC.md` run. The agent must diagnose, make the minimal fix under
+`~/.lobotomy` (or the relevant stack part), verify and quote real output, then write `RESULT.json`
 (`{"status":"fixed|needs-human|failed","reason":"…","files":[…],"verified":true}`) and print
 `ERRFIX-DONE`. Poll with `errfix fix --status`. If the job is still `running`, say so; do not
 call it fixed.

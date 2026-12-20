@@ -14,20 +14,20 @@ use std::process::ExitCode;
 
 const MAX_INPUT: usize = 1 << 20;
 
-const APP_REPO: &str = "Lobotomy-Labs/Hermes-Agent-Rs";
+const APP_REPO: &str = "Lobotomy-Labs/agent-rs";
 const GATEWAY_REPO: &str = "Lobotomy-Labs/guild-gateway-fixes";
 const STACK_REPO: &str = "Lobotomy-Labs/lobotomy-stack";
-const POWERKIT_REPO: &str = "Lobotomy-Labs/hermes-powerkit";
+const POWERKIT_REPO: &str = "Lobotomy-Labs/powerkit";
 
 const GATEWAY_LOGGER_ROOTS: [&str; 9] = [
     "gateway",
     "tui_gateway",
     "tools",
     "agent",
-    "hermes_cli",
+    "lobotomy_cli",
     "persistence",
     "cron",
-    "hermes_state",
+    "lobotomy_state",
     "run_agent",
 ];
 
@@ -38,12 +38,12 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("errfix", "errfix-rs"),
     ("host-exec", "host-exec-rs"),
     ("community-build", "community-build-rs"),
-    ("hermes-parity", "hermes-parity-rs"),
-    ("hermes-port", "hermes-port-rs"),
-    ("hermes-backup", "hermes-backup-rs"),
-    ("littlebit", "littlebit-hermes-rs"),
+    ("lobotomy-parity", "parity-rs"),
+    ("lobotomy-port", "port-rs"),
+    ("lobotomy-backup", "backup-rs"),
+    ("littlebit", "littlebit-rs"),
     ("powerkit-android", "powerkit-android"),
-    ("powerkit", "hermes-powerkit"),
+    ("powerkit", "powerkit"),
     ("stack-sync", "lobotomy-stack"),
     ("imgrid", "imgrid-rs"),
     ("token-spend", "token-spend-rs"),
@@ -65,7 +65,7 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("researcher-loop", "researcher-loop-rs"),
     ("bot-avatars", "bot-avatars-rs"),
     ("audit-agent", "audit-agent-rs"),
-    ("hermes-tui", "hermes-tui-rs"),
+    ("lobotomy-tui", "tui-rs"),
 ];
 
 // ---------------------------------------------------------------- character helpers (ASCII folds)
@@ -455,8 +455,8 @@ fn is_gateway_root(root: &str) -> bool {
 
 fn owning_repo(source: &str, signature: &str) -> String {
     let logger = logger_of(signature);
-    if starts_with(&logger, "hermes_plugins.") {
-        // "hermes_plugins." is 15 chars.
+    if starts_with(&logger, "lobotomy_plugins.") {
+        // "lobotomy_plugins." is 15 chars.
         let tail = after_prefix(&logger, 15);
         let name = after_last_double_underscore(&tail);
         match table_repo(&name) {

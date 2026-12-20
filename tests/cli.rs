@@ -22,7 +22,7 @@ impl Scratch {
         let dir = tempdir().unwrap();
         let home = dir.path().join("home");
         let data = dir.path().join("data");
-        fs::create_dir_all(home.join(".hermes/logs")).unwrap();
+        fs::create_dir_all(home.join(".lobotomy/logs")).unwrap();
         Self { dir, home, data }
     }
 
@@ -37,15 +37,15 @@ impl Scratch {
     }
 
     fn write_gateway_log(&self, text: &str) {
-        fs::write(self.home.join(".hermes/logs/gateway.log"), text).unwrap();
+        fs::write(self.home.join(".lobotomy/logs/gateway.log"), text).unwrap();
     }
 
     fn gateway_log_path(&self) -> PathBuf {
-        self.home.join(".hermes/logs/gateway.log")
+        self.home.join(".lobotomy/logs/gateway.log")
     }
 
     fn write_config(&self, text: &str) {
-        fs::write(self.home.join(".hermes/config.yaml"), text).unwrap();
+        fs::write(self.home.join(".lobotomy/config.yaml"), text).unwrap();
     }
 
     fn reports(&self) -> Value {
@@ -153,7 +153,7 @@ fn fastpath_dashboard_fix_through_cli() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("fastpath:dashboard-bind-refusal"), "{text}");
     assert!(text.contains("fixed"), "{text}");
-    let config = fs::read_to_string(s.home.join(".hermes/config.yaml")).unwrap();
+    let config = fs::read_to_string(s.home.join(".lobotomy/config.yaml")).unwrap();
     assert!(config.contains("# errfix: public_url: https://example.ts.net"));
     let reports = s.reports();
     assert_eq!(reports["errors"][0]["resolved"], true);
@@ -178,7 +178,7 @@ fn agent_fix_through_cli_with_runner_shim() {
     fs::write(
         &shim,
         format!(
-            "#!/bin/sh\nlast=\"\"\nfor a in \"$@\"; do last=\"$a\"; done\nd=$(dirname \"$last\")\ngrep -v 'mystery crash' '{}' > \"$d/gw.tmp\"; mv \"$d/gw.tmp\" '{}'\nprintf '{{\"status\":\"fixed\",\"reason\":\"shim removed bad line\",\"files\":[\"~/.hermes/logs/gateway.log\"],\"verified\":true}}' > \"$d/RESULT.json\"\necho ERRFIX-DONE\n",
+            "#!/bin/sh\nlast=\"\"\nfor a in \"$@\"; do last=\"$a\"; done\nd=$(dirname \"$last\")\ngrep -v 'mystery crash' '{}' > \"$d/gw.tmp\"; mv \"$d/gw.tmp\" '{}'\nprintf '{{\"status\":\"fixed\",\"reason\":\"shim removed bad line\",\"files\":[\"~/.lobotomy/logs/gateway.log\"],\"verified\":true}}' > \"$d/RESULT.json\"\necho ERRFIX-DONE\n",
             log_path.display(),
             log_path.display()
         ),
@@ -328,7 +328,7 @@ fn run_gh_cmd(
 }
 
 const PRIVATE_LOG: &str = "\
-2026-12-18 04:30:21,029 ERROR gateway.run: cannot read /home/alice/.hermes/config.yaml for alice on workstation (mail alice@example.com, token=ghp_abcdefghijklmnopqrstuvwxyz0123456789, temp /tmp/secret-scratch)
+2026-12-18 04:30:21,029 ERROR gateway.run: cannot read /home/alice/.lobotomy/config.yaml for alice on workstation (mail alice@example.com, token=ghp_abcdefghijklmnopqrstuvwxyz0123456789, temp /tmp/secret-scratch)
 ";
 
 #[test]
@@ -354,7 +354,7 @@ fn github_report_dry_run_sanitizes_and_writes_nothing() {
     let body = g["body"].as_str().unwrap();
     let sig_hash = g["signature_sha256"].as_str().unwrap();
     assert!(body.contains(&format!("errfix-signature: {sig_hash}")), "{body}");
-    assert!(body.contains("~/.hermes/config.yaml"), "{body}");
+    assert!(body.contains("~/.lobotomy/config.yaml"), "{body}");
     assert!(body.contains("<email>"), "{body}");
     assert!(body.contains("<redacted>"), "{body}");
     assert!(body.contains("<user>"), "{body}");
@@ -459,7 +459,7 @@ fn report_github_defaults_repo_queues_offline_and_keeps_alias() {
         &gh_bin,
         &log,
         &["report-github", &id, "--offline", "--json"],
-        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/Hermes-Agent-Rs")],
+        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/agent-rs")],
     );
     assert!(q.status.success(), "{}", String::from_utf8_lossy(&q.stderr));
     let qv: Value = serde_json::from_slice(&q.stdout).unwrap();
@@ -484,7 +484,7 @@ fn report_github_defaults_repo_queues_offline_and_keeps_alias() {
         &gh_bin,
         &log,
         &["github-report", &id, "--dry-run", "--json"],
-        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/Hermes-Agent-Rs")],
+        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/agent-rs")],
     );
     assert!(alias.status.success(), "{}", String::from_utf8_lossy(&alias.stderr));
     let av: Value = serde_json::from_slice(&alias.stdout).unwrap();

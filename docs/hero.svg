@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-label="errfix-rs — error reports and repairs for Hermes">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-label="errfix-rs — error reports and repairs for Lobotomy Labs">
   <defs>
     <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
       <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#14141f" stroke-width="1"/>
@@ -29,7 +29,7 @@
   <rect x="64" y="80" width="48" height="48" rx="12" fill="url(#mark)"/>
   <path d="M78 94 V114 M98 94 V114 M78 104 H98" stroke="#0b0b0f" stroke-width="4.6" stroke-linecap="round" fill="none"/>
   <text x="146" y="103" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="42" font-weight="700" letter-spacing="-0.6" fill="#f6f6fa">errfix-rs</text>
-  <text x="148" y="137" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="17.5" fill="#a4a4ba">Report errors for Hermes: scan, dedupe, fix the known, diagnose the rest</text>
+  <text x="148" y="137" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="17.5" fill="#a4a4ba">Report errors for Lobotomy Labs: scan, dedupe, fix the known, diagnose the rest</text>
   <rect x="148.0" y="170" width="72.5" height="30" rx="15" fill="#12121c" stroke="#26263a"/><circle cx="163.0" cy="185" r="3" fill="#8b5cf6"/><text x="172.0" y="189.5" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#c8c8d8">scan</text>
   <rect x="230.5" y="170" width="85.8" height="30" rx="15" fill="#12121c" stroke="#26263a"/><circle cx="245.5" cy="185" r="3" fill="#8b5cf6"/><text x="254.5" y="189.5" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#c8c8d8">dedupe</text>
   <rect x="326.2" y="170" width="139.2" height="30" rx="15" fill="#12121c" stroke="#26263a"/><circle cx="341.2" cy="185" r="3" fill="#8b5cf6"/><text x="350.2" y="189.5" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="12.5" fill="#c8c8d8">fast-path fixes</text>

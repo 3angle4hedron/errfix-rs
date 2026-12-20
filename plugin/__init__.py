@@ -1,9 +1,9 @@
-"""errfix Hermes plugin: report errors and fix them.
+"""errfix Lobotomy Labs plugin: report errors and fix them.
 
 Surfaces:
 
 * slash command ``/errors [scan | list | report <id> | github <id> | dry <id> | fix <id> | fix --all | status | help]``
-* CLI subcommand ``hermes errfix ...`` (passthrough to the Rust binary)
+* CLI subcommand ``lobotomy errfix ...`` (passthrough to the Rust binary)
 * dashboard routes in ``dashboard/plugin_api.py``:
   ``GET /api/plugins/errfix/errors``, ``POST /api/plugins/errfix/fix``,
   ``POST /api/plugins/errfix/github``, ``GET /api/plugins/errfix/jobs``,
@@ -124,7 +124,7 @@ def register(ctx: Any) -> None:
     )
     ctx.register_cli_command(
         "errfix",
-        "Report errors for Hermes and fix them (scan | report <id> | fix <id>|--all | status | fastpaths)",
+        "Report errors for Lobotomy Labs and fix them (scan | report <id> | fix <id>|--all | status | fastpaths)",
         _cli_setup,
         _cli_run,
     )

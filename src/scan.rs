@@ -269,8 +269,8 @@ pub fn parse_level_log(text: &str, source: &str) -> Vec<RawError> {
     let mut out: Vec<RawError> = Vec::new();
     let mut cur: Option<(Head, Severity, Vec<String>)> = None;
     // `gateway.run` logs "Received SIGTERM as a planned gateway stop|--replace takeover"
-    // (INFO) and then "Shutdown context: …" (WARNING) on every intentional stop — `hermes
-    // update`, `hermes gateway restart`, systemd stop. The context line is a diagnostic, not a
+    // (INFO) and then "Shutdown context: …" (WARNING) on every intentional stop — `lobotomy
+    // update`, `lobotomy gateway restart`, systemd stop. The context line is a diagnostic, not a
     // fault; only the unplanned "Received SIGTERM — initiating shutdown" case is a warning worth
     // reporting. Tracking the preceding record keeps planned stops out of the error list.
     let mut prev_planned_stop = false;
@@ -414,24 +414,24 @@ fn simple(source: &str, sev: Severity, logger: &str, message: &str) -> RawError 
     }
 }
 
-/// Strip `journald -o short-iso` prefixes (`… hermes[123]: `) and parse the embedded log lines.
+/// Strip `journald -o short-iso` prefixes (`… lobotomy[123]: `) and parse the embedded log lines.
 pub fn parse_journal(text: &str) -> Vec<RawError> {
     let mut payload: Vec<String> = Vec::new();
     for line in text.lines() {
-        if let Some(idx) = line.find("hermes[") {
+        if let Some(idx) = line.find("lobotomy[") {
             if let Some(close) = line[idx..].find("]: ") {
                 payload.push(line[idx + close + 3..].to_string());
                 continue;
             }
         }
-        if line.contains("hermes") && line.contains("]: ") {
+        if line.contains("lobotomy") && line.contains("]: ") {
             if let Some(close) = line.find("]: ") {
                 payload.push(line[close + 3..].to_string());
             }
         }
     }
     let joined = payload.join("\n");
-    // `agent.tool_executor` warnings are Hermes' own agent-loop notices that a tool call
+    // `agent.tool_executor` warnings are Lobotomy Labs' own agent-loop notices that a tool call
     // returned an error (nonzero exit, missing skill, timeout); they are not host faults, and
     // searching their text made errfix's own repair jobs feed new errors back into the scan.
     let mut entries = parse_level_log(&joined, "journal");
@@ -440,7 +440,7 @@ pub fn parse_journal(text: &str) -> Vec<RawError> {
 }
 
 /// Wait for a child while draining its stdout/stderr pipes on threads (avoids the 64 KiB pipe
-/// deadlock when a collector prints a lot, e.g. `hermes plugins list --json`), with a timeout.
+/// deadlock when a collector prints a lot, e.g. `lobotomy plugins list --json`), with a timeout.
 fn wait_with_timeout(
     program: &str,
     mut child: std::process::Child,
@@ -503,7 +503,7 @@ fn collect_journal() -> Result<(Vec<RawError>, String), String> {
         &[
             "--user",
             "-u",
-            "hermes-gateway",
+            "lobotomy-gateway",
             "--since",
             "-7 days",
             "-o",
@@ -516,18 +516,17 @@ fn collect_journal() -> Result<(Vec<RawError>, String), String> {
     )?;
     let text = String::from_utf8_lossy(&out.stdout);
     let entries = parse_journal(&text);
-    Ok((entries, format!("journalctl hermes-gateway (last 7 days, {})", text.lines().count())))
+    Ok((entries, format!("journalctl lobotomy-gateway (last 7 days, {})", text.lines().count())))
 }
 
-/// `hermes plugins list --json` summary: (total plugins, failed-plugin errors).
+/// `lobotomy plugins list --json` summary: (total plugins, failed-plugin errors).
 /// Invalid or non-array JSON is an error, not "0 plugins" — the source must fail loud.
 pub fn parse_plugins_summary(text: &str) -> Result<(usize, Vec<RawError>), String> {
     let v: serde_json::Value = serde_json::from_str(text)
-        .map_err(|e| format!("hermes plugins list --json returned invalid JSON ({e})"))?;
-    let arr = v
-        .as_array()
-        .cloned()
-        .ok_or_else(|| "hermes plugins list --json returned a non-array JSON value".to_string())?;
+        .map_err(|e| format!("lobotomy plugins list --json returned invalid JSON ({e})"))?;
+    let arr = v.as_array().cloned().ok_or_else(|| {
+        "lobotomy plugins list --json returned a non-array JSON value".to_string()
+    })?;
     let total = arr.len();
     let mut out = Vec::new();
     for item in arr {
@@ -561,12 +560,12 @@ pub fn parse_plugins_summary(text: &str) -> Result<(usize, Vec<RawError>), Strin
     Ok((total, out))
 }
 
-/// Parse `hermes plugins list --json` for failed/errored plugins.
+/// Parse `lobotomy plugins list --json` for failed/errored plugins.
 pub fn parse_plugins_json(text: &str) -> Vec<RawError> {
     parse_plugins_summary(text).map(|(_, e)| e).unwrap_or_default()
 }
 
-/// Names of plugins that `hermes plugins list --json` reports as `enabled`.
+/// Names of plugins that `lobotomy plugins list --json` reports as `enabled`.
 fn enabled_plugin_names(text: &str) -> std::collections::HashSet<String> {
     let v = serde_json::from_str::<serde_json::Value>(text).unwrap_or_default();
     let arr = v.as_array().cloned().unwrap_or_default();
@@ -576,9 +575,9 @@ fn enabled_plugin_names(text: &str) -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// `hermes plugins list --json` carries no load error, so a plugin that is enabled but cannot
+/// `lobotomy plugins list --json` carries no load error, so a plugin that is enabled but cannot
 /// import (missing Python dependency, old symbol) reads as healthy there. The loader records the
-/// failure in `errors.log` as `hermes_cli.plugins: Failed to load plugin '<name>': <why>`.
+/// failure in `errors.log` as `lobotomy_cli.plugins: Failed to load plugin '<name>': <why>`.
 /// Keep the latest line per enabled plugin and drop anything older than `cutoff`
 /// (`YYYY-MM-DD HH:MM:SS`, local time like the log) so a fixed plugin does not stay reported.
 pub fn parse_plugin_load_failures(
@@ -589,7 +588,7 @@ pub fn parse_plugin_load_failures(
     let mut latest: std::collections::BTreeMap<String, (String, String)> = Default::default();
     for line in log.lines() {
         let Some(head) = parse_head(line) else { continue };
-        if head.logger != "hermes_cli.plugins" || head.time.as_str() < cutoff {
+        if head.logger != "lobotomy_cli.plugins" || head.time.as_str() < cutoff {
             continue;
         }
         let Some(rest) = head.message.strip_prefix("Failed to load plugin '") else { continue };
@@ -616,24 +615,24 @@ pub fn parse_plugin_load_failures(
 }
 
 fn collect_plugins(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
-    let out = run_cmd("hermes", &["plugins", "list", "--json"], 20)?;
+    let out = run_cmd("lobotomy", &["plugins", "list", "--json"], 20)?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(format!(
-            "skipped: hermes plugins list failed ({})",
+            "skipped: lobotomy plugins list failed ({})",
             truncate_chars(err.trim(), 120)
         ));
     }
     let text = String::from_utf8_lossy(&out.stdout);
     let (total, mut entries) = parse_plugins_summary(&text)?;
-    let mut detail = format!("hermes plugins list --json · {total} entries");
+    let mut detail = format!("lobotomy plugins list --json · {total} entries");
     match read_tail(&roots.logs_dir().join("errors.log"), 2 * 1024 * 1024) {
         Ok(log) => {
             let day_ago = (chrono::Local::now() - chrono::Duration::hours(24))
                 .format("%Y-%m-%d %H:%M:%S")
                 .to_string();
             // Plugins load again on every gateway start, so a failure from before the running
-            // gateway started is fixed or was never this process (hermes-crm: sqlalchemy was
+            // gateway started is fixed or was never this process (lobotomy-crm: sqlalchemy was
             // installed 2 minutes after its only failure line).
             let cutoff = match gateway_started_at() {
                 Some(since) if since > day_ago => since,
@@ -653,7 +652,7 @@ fn collect_plugins(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
 fn gateway_started_at() -> Option<String> {
     let out = run_cmd(
         "systemctl",
-        &["--user", "show", "hermes-gateway", "-p", "ActiveEnterTimestamp", "--value"],
+        &["--user", "show", "lobotomy-gateway", "-p", "ActiveEnterTimestamp", "--value"],
         5,
     )
     .ok()?;
@@ -716,8 +715,8 @@ pub fn parse_config_issues_json(text: &str) -> Vec<RawError> {
 }
 
 /// Dashboard session token for the local gateway's `/api/*` routes.
-/// `HERMES_DASHBOARD_SESSION_TOKEN` may be the token itself or `file:<path>`
-/// (the same convention `hermes_cli/web_server_session_token.py` reads).
+/// `LOBOTOMY_DASHBOARD_SESSION_TOKEN` may be the token itself or `file:<path>`
+/// (the same convention `lobotomy_cli/web_server_session_token.py` reads).
 /// A token carrying CR/LF is dropped so it cannot split the request header.
 pub fn dashboard_session_token(raw: Option<&str>) -> Option<String> {
     let raw = raw?.trim();
@@ -737,7 +736,7 @@ pub fn dashboard_session_token(raw: Option<&str>) -> Option<String> {
 }
 
 fn env_session_token() -> Option<String> {
-    let raw = std::env::var("HERMES_DASHBOARD_SESSION_TOKEN").ok();
+    let raw = std::env::var("LOBOTOMY_DASHBOARD_SESSION_TOKEN").ok();
     dashboard_session_token(raw.as_deref())
 }
 
@@ -746,7 +745,7 @@ fn http_get(addr: &str, path: &str, token: Option<&str>) -> Result<(u16, String)
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
     let auth = match token {
-        Some(t) => format!("X-Hermes-Session-Token: {t}\r\n"),
+        Some(t) => format!("X-Lobotomy-Labs-Session-Token: {t}\r\n"),
         None => String::new(),
     };
     let req = format!(
@@ -769,11 +768,11 @@ pub fn config_status_detail(url: &str, code: u16, body: &str, token_present: boo
     if code == 401 {
         return if token_present {
             format!(
-                "skipped: {url}/api/config/issues returned 401 — dashboard session token rejected (HERMES_DASHBOARD_SESSION_TOKEN does not match the running gateway)"
+                "skipped: {url}/api/config/issues returned 401 — dashboard session token rejected (LOBOTOMY_DASHBOARD_SESSION_TOKEN does not match the running gateway)"
             )
         } else {
             format!(
-                "skipped: {url}/api/config/issues returned 401 — dashboard session token required (set HERMES_DASHBOARD_SESSION_TOKEN or file:<path>) ({body})"
+                "skipped: {url}/api/config/issues returned 401 — dashboard session token required (set LOBOTOMY_DASHBOARD_SESSION_TOKEN or file:<path>) ({body})"
             )
         };
     }
@@ -795,7 +794,7 @@ fn collect_config_issues() -> Result<(Vec<RawError>, String), String> {
     }
 }
 
-/// Parse `hermes-powerkit doctor` output: `✗`/`!` lines and `:missing`/`:fail` markers.
+/// Parse `powerkit doctor` output: `✗`/`!` lines and `:missing`/`:fail` markers.
 pub fn parse_doctor_text(text: &str, exit_failed: bool) -> Vec<RawError> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -816,7 +815,7 @@ pub fn parse_doctor_text(text: &str, exit_failed: bool) -> Vec<RawError> {
             source: "doctor".to_string(),
             severity: Severity::Error,
             time: String::new(),
-            logger: "hermes-powerkit doctor".to_string(),
+            logger: "powerkit doctor".to_string(),
             title: truncate_chars(t, 160),
             detail,
             context: vec![truncate_chars(t, 400)],
@@ -826,23 +825,23 @@ pub fn parse_doctor_text(text: &str, exit_failed: bool) -> Vec<RawError> {
         out.push(simple(
             "doctor",
             Severity::Error,
-            "hermes-powerkit doctor",
-            "hermes-powerkit doctor exited non-zero without a failure line",
+            "powerkit doctor",
+            "powerkit doctor exited non-zero without a failure line",
         ));
     }
     out
 }
 
 fn collect_doctor() -> Result<(Vec<RawError>, String), String> {
-    let out = run_cmd("hermes-powerkit", &["doctor"], 60)?;
+    let out = run_cmd("powerkit", &["doctor"], 60)?;
     let text = String::from_utf8_lossy(&out.stdout);
     let combined = format!("{text}\n{}", String::from_utf8_lossy(&out.stderr));
     let entries = parse_doctor_text(&combined, !out.status.success());
-    Ok((entries, "hermes-powerkit doctor".to_string()))
+    Ok((entries, "powerkit doctor".to_string()))
 }
 
 fn collect_stack_sync(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
-    let root = std::env::var("HERMES_STACK_ROOT")
+    let root = std::env::var("LOBOTOMY_STACK_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| roots.home.join("projects").join("lobotomy-stack"));
     if !root.join("stack.json").is_file() {
@@ -948,7 +947,7 @@ Traceback (most recent call last):
   File \"x.py\", line 1, in <module>
     import missingmod
 ModuleNotFoundError: No module named 'missingmod'
-2026-12-18 04:31:10,507 ERROR gateway.run_runtime: Profile /home/x/.hermes/profiles/alpha workers did not stop; ownership retained
+2026-12-18 04:31:10,507 ERROR gateway.run_runtime: Profile /home/x/.lobotomy/profiles/alpha workers did not stop; ownership retained
 2026-12-18 05:00:00,000 ERROR gateway.session_settlement_recovery: Settlement or publication of admission 99998888deadbeef failed
 ";
 
@@ -1015,8 +1014,8 @@ ModuleNotFoundError: No module named 'missingmod'
     #[test]
     fn desktop_log_panics_and_levels() {
         let text = "\
-2026-12-18T04:30:21.029Z ERROR hermes_desktop: websocket closed unexpectedly
-2026-12-18T04:30:22.000Z WARN  hermes_desktop::ui: repaint lag 900ms
+2026-12-18T04:30:21.029Z ERROR lobotomy_desktop: websocket closed unexpectedly
+2026-12-18T04:30:22.000Z WARN  lobotomy_desktop::ui: repaint lag 900ms
 thread 'main' panicked at src/shell.rs:42:9:
 index out of bounds
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
@@ -1033,8 +1032,8 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
     #[test]
     fn journal_strips_systemd_prefix() {
         let text = "\
-Dec 18 17:07:07 hunter hermes[1567]: 2026-12-18 17:07:07,549 WARNING speech.voice.live: GPT-Live: the ChatGPT sign-in is unavailable (AuthError)
-Dec 18 17:07:08 hunter hermes[1567]: 2026-12-18 17:07:08,469 WARNING speech.voice.live: GPT-Live: the ChatGPT sign-in is unavailable (AuthError)
+Dec 18 17:07:07 hunter lobotomy[1567]: 2026-12-18 17:07:07,549 WARNING speech.voice.live: live: the sign-in is unavailable (AuthError)
+Dec 18 17:07:08 hunter lobotomy[1567]: 2026-12-18 17:07:08,469 WARNING speech.voice.live: live: the sign-in is unavailable (AuthError)
 ";
         let raw = parse_journal(text);
         assert_eq!(raw.len(), 2);
@@ -1047,7 +1046,7 @@ Dec 18 17:07:08 hunter hermes[1567]: 2026-12-18 17:07:08,469 WARNING speech.voic
     #[test]
     fn journal_skips_tool_executor_warnings() {
         let text = "\
-Dec 18 22:59:33 hunter hermes[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_executor: Tool terminal returned error (34.36s): {\"output\": \"Usage: errfix <COMMAND>\"}\nDec 18 22:59:34 hunter hermes[1567]: 2026-12-18 22:59:34,001 WARNING gateway.platforms.base: real gateway warning\n";
+Dec 18 22:59:33 hunter lobotomy[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_executor: Tool terminal returned error (34.36s): {\"output\": \"Usage: errfix <COMMAND>\"}\nDec 18 22:59:34 hunter lobotomy[1567]: 2026-12-18 22:59:34,001 WARNING gateway.platforms.base: real gateway warning\n";
         let raw = parse_journal(text);
         assert_eq!(raw.len(), 1, "got {raw:?}");
         assert_eq!(raw[0].logger, "gateway.platforms.base");
@@ -1085,17 +1084,17 @@ Dec 18 22:59:33 hunter hermes[1567]: 2026-12-18 22:59:33,462 WARNING agent.tool_
     #[test]
     fn enabled_plugin_that_fails_to_import_is_reported_from_errors_log() {
         let log = "\
-2026-12-19 01:45:35,910 WARNING hermes_cli.plugins: Failed to load plugin 'hermes-crm': No module named 'sqlalchemy'
-2026-12-19 02:00:00,000 WARNING hermes_cli.plugins: Failed to load plugin 'hermes-crm': No module named 'psycopg'
-2026-12-19 02:00:01,000 WARNING hermes_cli.plugins: Failed to load plugin 'off-plugin': boom
-2026-12-17 02:00:01,000 WARNING hermes_cli.plugins: Failed to load plugin 'old-plugin': stale
-2026-12-19 02:00:02,000 WARNING hermes_cli.plugins: Plugin x declares Python dependencies that are not installed
+2026-12-19 01:45:35,910 WARNING lobotomy_cli.plugins: Failed to load plugin 'lobotomy-crm': No module named 'sqlalchemy'
+2026-12-19 02:00:00,000 WARNING lobotomy_cli.plugins: Failed to load plugin 'lobotomy-crm': No module named 'psycopg'
+2026-12-19 02:00:01,000 WARNING lobotomy_cli.plugins: Failed to load plugin 'off-plugin': boom
+2026-12-17 02:00:01,000 WARNING lobotomy_cli.plugins: Failed to load plugin 'old-plugin': stale
+2026-12-19 02:00:02,000 WARNING lobotomy_cli.plugins: Plugin x declares Python dependencies that are not installed
 ";
-        let json = r#"[{"name":"hermes-crm","status":"enabled"},{"name":"off-plugin","status":"not enabled"},{"name":"old-plugin","status":"enabled"}]"#;
+        let json = r#"[{"name":"lobotomy-crm","status":"enabled"},{"name":"off-plugin","status":"not enabled"},{"name":"old-plugin","status":"enabled"}]"#;
         let enabled = enabled_plugin_names(json);
         let raw = parse_plugin_load_failures(log, &enabled, "2026-12-18 00:00:00");
         assert_eq!(raw.len(), 1, "{raw:?}");
-        assert_eq!(raw[0].logger, "plugin/hermes-crm");
+        assert_eq!(raw[0].logger, "plugin/lobotomy-crm");
         assert!(raw[0].detail.contains("psycopg"), "latest line wins: {:?}", raw[0]);
         assert!(parse_plugin_load_failures("", &enabled, "").is_empty());
     }

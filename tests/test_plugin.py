@@ -1,4 +1,4 @@
-"""Python unit tests for the errfix Hermes plugin (slash command, dashboard routes).
+"""Python unit tests for the errfix Lobotomy Labs plugin (slash command, dashboard routes).
 
 Run with: python3 -m unittest discover -s tests -p 'test_plugin.py' -v
 No network, no real agent, no live store: a temp fake binary returns JSON for argv capture.
@@ -43,7 +43,7 @@ def _fake_binary(tmp: Path) -> Path:
         "if sys.argv[1:2] == ['report-github']:\n"
         "    __h = 'a' * 64\n"
         "    __dry = '--dry-run' in sys.argv\n"
-        "    payload.update({'action': 'dry-run' if __dry else 'created', 'repo': 'Lobotomy-Labs/errfix-rs', 'issue_url': '' if __dry else 'https://github.com/Lobotomy-Labs/errfix-rs/issues/77', 'issue_number': None if __dry else 77, 'signature_sha256': __h, 'title': 'errfix: demo failure', 'body': '<!-- errfix-signature: ' + __h + ' -->\\n## errfix error report\\n~/.hermes/config.yaml <email> <redacted> <user> <host>', 'dry_run': __dry, 'labels': ['bug', 'errfix', 'auto-fix'], 'labels_created': []})\n"
+        "    payload.update({'action': 'dry-run' if __dry else 'created', 'repo': 'Lobotomy-Labs/errfix-rs', 'issue_url': '' if __dry else 'https://github.com/Lobotomy-Labs/errfix-rs/issues/77', 'issue_number': None if __dry else 77, 'signature_sha256': __h, 'title': 'errfix: demo failure', 'body': '<!-- errfix-signature: ' + __h + ' -->\\n## errfix error report\\n~/.lobotomy/config.yaml <email> <redacted> <user> <host>', 'dry_run': __dry, 'labels': ['bug', 'errfix', 'auto-fix'], 'labels_created': []})\n"
         "if sys.argv[1:2] == ['fix'] and '--status' in sys.argv:\n"
         "    payload.update({'jobs': [{'id': 'j-1', 'status': 'fixed', 'kind': 'fastpath', 'fastpath': 'unknown-config-key', 'error_id': 'e000000000001', 'title': 'demo failure', 'reason': 'commented'}]})\n"
         "elif sys.argv[1:2] == ['fix']:\n"
@@ -124,7 +124,7 @@ class LogicTests(unittest.TestCase):
         out = self.logic.format_github(dry)
         self.assertIn("dry-run", out)
         self.assertIn("errfix-signature: " + "a" * 64, out)
-        self.assertIn("~/.hermes/config.yaml <email> <redacted> <user> <host>", out)
+        self.assertIn("~/.lobotomy/config.yaml <email> <redacted> <user> <host>", out)
         self.assertNotIn("/home/", out)
         rep = self.logic.github("e000000000001", repo="Lobotomy-Labs/errfix-rs")
         self.assertEqual(

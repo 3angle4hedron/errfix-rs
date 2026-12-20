@@ -1,6 +1,6 @@
 //! Known-error fast paths: exact remedies applied in Rust, verified, and recorded.
 //!
-//! Automatic paths edit `~/.hermes/config.yaml` (always after a timestamped backup under
+//! Automatic paths edit `~/.lobotomy/config.yaml` (always after a timestamped backup under
 //! `~/.local/share/errfix/backups/`) and verify the change by re-reading the file. Manual paths
 //! return the exact operator remedy and are recorded as `needs-human`; the agent path is never
 //! spawned for a known error.
@@ -28,7 +28,7 @@ pub enum Kind {
     MissingToken,
     /// state.db replaced underneath the gateway.
     StateDbReplaced,
-    /// Live voice ChatGPT sign-in unavailable.
+    /// Live voice sign-in unavailable.
     LiveVoiceAuth,
     /// Profile workers did not stop.
     ProfileWorkers,
@@ -72,49 +72,49 @@ pub const CATALOG: &[(&str, &str, &str, &str)] = &[
         "dashboard-bind-refusal",
         "Dashboard bind refused: webapp.public_url set without auth",
         "auto",
-        "Comment out webapp.public_url in ~/.hermes/config.yaml (backup kept) so the dashboard serves local-only.",
+        "Comment out webapp.public_url in ~/.lobotomy/config.yaml (backup kept) so the dashboard serves local-only.",
     ),
     (
         "unknown-config-key",
         "Unknown config key",
         "auto",
-        "Comment out the offending key definition in ~/.hermes/config.yaml (backup kept).",
+        "Comment out the offending key definition in ~/.lobotomy/config.yaml (backup kept).",
     ),
     (
         "plugin-import-error",
         "Plugin import error",
         "auto",
-        "Remove the broken plugin from plugins.enabled in ~/.hermes/config.yaml (backup kept) so Hermes loads; install the missing module before re-enabling.",
+        "Remove the broken plugin from plugins.enabled in ~/.lobotomy/config.yaml (backup kept) so Lobotomy Labs loads; install the missing module before re-enabling.",
     ),
     (
         "gateway-port-in-use",
         "Gateway port already in use",
         "manual",
-        "Find the holder (`ss -ltnp | grep :<port>`), stop it or change the port in config.yaml, then `hermes gateway restart`.",
+        "Find the holder (`ss -ltnp | grep :<port>`), stop it or change the port in config.yaml, then `lobotomy gateway restart`.",
     ),
     (
         "missing-token",
         "Provider auth failure / missing token (401)",
         "manual",
-        "Set the provider key in ~/.hermes/.env (or run `hermes model` / `hermes login <provider>`), then verify with `hermes doctor`; never paste keys into logs.",
+        "Set the provider key in ~/.lobotomy/.env (or run `lobotomy model` / `lobotomy login <provider>`), then verify with `lobotomy doctor`; never paste keys into logs.",
     ),
     (
         "state-db-replaced",
         "state.db replaced underneath the gateway",
         "manual",
-        "Stop the gateway, move the stray replacement aside, restore ~/.hermes/state.db from backup, then `hermes gateway restart`.",
+        "Stop the gateway, move the stray replacement aside, restore ~/.lobotomy/state.db from backup, then `lobotomy gateway restart`.",
     ),
     (
         "live-voice-auth",
-        "Live voice ChatGPT sign-in unavailable",
+        "Live voice sign-in unavailable",
         "manual",
-        "Re-sign-in for ChatGPT live voice, or disable speech.voice.live in config.yaml; the warning repeats every few seconds until one of those is done.",
+        "Re-sign-in for live voice, or disable speech.voice.live in config.yaml; the warning repeats every few seconds until one of those is done.",
     ),
     (
         "profile-workers-retained",
         "Profile workers did not stop; ownership retained",
         "manual",
-        "Restart the gateway (`hermes gateway restart`) and check the profile's stuck workers before serving it again.",
+        "Restart the gateway (`lobotomy gateway restart`) and check the profile's stuck workers before serving it again.",
     ),
     (
         "plugin-manifest-field",
@@ -126,7 +126,7 @@ pub const CATALOG: &[(&str, &str, &str, &str)] = &[
         "restart-waiting",
         "Graceful restart still waiting on live work (gateway keeps serving)",
         "manual",
-        "Nothing is failing: the restart waits for the named background process or delegation, and the gateway serves meanwhile. Let it finish, stop that work (`/stop` in that session), or force a restart with `hermes gateway stop && hermes gateway start` (SIGTERM stops live work at once).",
+        "Nothing is failing: the restart waits for the named background process or delegation, and the gateway serves meanwhile. Let it finish, stop that work (`/stop` in that session), or force a restart with `lobotomy gateway stop && lobotomy gateway start` (SIGTERM stops live work at once).",
     ),
 ];
 
@@ -311,7 +311,7 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             id: "dashboard-bind-refusal",
             name: "Dashboard bind refused: webapp.public_url set without auth",
             automatic: true,
-            remedy: "Comment out webapp.public_url in ~/.hermes/config.yaml (backup kept), then `hermes gateway restart`.".to_string(),
+            remedy: "Comment out webapp.public_url in ~/.lobotomy/config.yaml (backup kept), then `lobotomy gateway restart`.".to_string(),
             kind: Kind::DashboardBindRefusal,
         });
     }
@@ -320,16 +320,16 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             id: "state-db-replaced",
             name: "state.db replaced underneath the gateway",
             automatic: false,
-            remedy: "Stop the gateway (`hermes gateway stop`), move the stray replacement to attic/, restore ~/.hermes/state.db from backup, then `hermes gateway restart`.".to_string(),
+            remedy: "Stop the gateway (`lobotomy gateway stop`), move the stray replacement to attic/, restore ~/.lobotomy/state.db from backup, then `lobotomy gateway restart`.".to_string(),
             kind: Kind::StateDbReplaced,
         });
     }
-    if l.contains("gpt-live: the chatgpt sign-in is unavailable") {
+    if l.contains("sign-in is unavailable") {
         return Some(FastPath {
             id: "live-voice-auth",
-            name: "Live voice ChatGPT sign-in unavailable",
+            name: "Live voice sign-in unavailable",
             automatic: false,
-            remedy: "Re-sign-in for ChatGPT live voice, or disable speech.voice.live in ~/.hermes/config.yaml, then restart the gateway.".to_string(),
+            remedy: "Re-sign-in for live voice, or disable speech.voice.live in ~/.lobotomy/config.yaml, then restart the gateway.".to_string(),
             kind: Kind::LiveVoiceAuth,
         });
     }
@@ -338,7 +338,7 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             id: "restart-waiting",
             name: "Graceful restart still waiting on live work (gateway keeps serving)",
             automatic: false,
-            remedy: "Nothing is failing: the restart waits for the named background process or delegation, and the gateway serves meanwhile. Let it finish, stop that work (`/stop` in that session), or force a restart with `hermes gateway stop && hermes gateway start` (SIGTERM stops live work at once).".to_string(),
+            remedy: "Nothing is failing: the restart waits for the named background process or delegation, and the gateway serves meanwhile. Let it finish, stop that work (`/stop` in that session), or force a restart with `lobotomy gateway stop && lobotomy gateway start` (SIGTERM stops live work at once).".to_string(),
             kind: Kind::RestartWaiting,
         });
     }
@@ -347,7 +347,7 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             id: "profile-workers-retained",
             name: "Profile workers did not stop; ownership retained",
             automatic: false,
-            remedy: "Restart the gateway (`hermes gateway restart`) and check the profile's stuck workers before serving it again.".to_string(),
+            remedy: "Restart the gateway (`lobotomy gateway restart`) and check the profile's stuck workers before serving it again.".to_string(),
             kind: Kind::ProfileWorkers,
         });
     }
@@ -361,7 +361,7 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             name: "Gateway port already in use",
             automatic: false,
             remedy: format!(
-                "Find the holder: `ss -ltnp | grep :{port}`, stop it or change the port in ~/.hermes/config.yaml, then `hermes gateway restart`."
+                "Find the holder: `ss -ltnp | grep :{port}`, stop it or change the port in ~/.lobotomy/config.yaml, then `lobotomy gateway restart`."
             ),
             kind: Kind::GatewayPortInUse,
         });
@@ -376,10 +376,10 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
         let automatic = plugin.is_some();
         let remedy = match (&plugin, &module) {
             (Some(p), Some(m)) => format!(
-                "Remove plugin '{p}' from plugins.enabled in ~/.hermes/config.yaml (backup kept) so Hermes loads; install the missing module '{m}' (or fix the plugin import) then re-enable it."
+                "Remove plugin '{p}' from plugins.enabled in ~/.lobotomy/config.yaml (backup kept) so Lobotomy Labs loads; install the missing module '{m}' (or fix the plugin import) then re-enable it."
             ),
             (Some(p), None) => format!(
-                "Remove plugin '{p}' from plugins.enabled in ~/.hermes/config.yaml (backup kept) so Hermes loads; fix the plugin import, then re-enable it."
+                "Remove plugin '{p}' from plugins.enabled in ~/.lobotomy/config.yaml (backup kept) so Lobotomy Labs loads; fix the plugin import, then re-enable it."
             ),
             _ => format!("Install the missing module '{what}' or fix the plugin import, then reload the gateway."),
         };
@@ -401,9 +401,9 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
         let automatic = key.is_some();
         let remedy = match &key {
             Some(k) => format!(
-                "Comment out the '{k}' key in ~/.hermes/config.yaml (backup kept) so the config loads cleanly."
+                "Comment out the '{k}' key in ~/.lobotomy/config.yaml (backup kept) so the config loads cleanly."
             ),
-            None => "Remove the unknown key from ~/.hermes/config.yaml, then run `hermes doctor`.".to_string(),
+            None => "Remove the unknown key from ~/.lobotomy/config.yaml, then run `lobotomy doctor`.".to_string(),
         };
         return Some(FastPath {
             id: "unknown-config-key",
@@ -423,7 +423,7 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
                 name: "Plugin manifest has an unknown field the loader ignores",
                 automatic: true,
                 remedy: format!(
-                    "Comment out the '{list}' block in ~/.hermes/plugins/{plugin}/plugin.yaml (backup kept); the loader already ignores it and dashboard/manifest.json still carries it."
+                    "Comment out the '{list}' block in ~/.lobotomy/plugins/{plugin}/plugin.yaml (backup kept); the loader already ignores it and dashboard/manifest.json still carries it."
                 ),
                 kind: Kind::PluginManifestField,
             });
@@ -447,7 +447,7 @@ pub fn detect(entry: &ErrorEntry) -> Option<FastPath> {
             name: "Provider auth failure / missing token (401)",
             automatic: false,
             remedy: format!(
-                "Set the key for {provider} in ~/.hermes/.env (or run `hermes model` / `hermes login <provider>`), verify with `hermes doctor`; never paste keys into logs."
+                "Set the key for {provider} in ~/.lobotomy/.env (or run `lobotomy model` / `lobotomy login <provider>`), verify with `lobotomy doctor`; never paste keys into logs."
             ),
             kind: Kind::MissingToken,
         });
@@ -672,7 +672,7 @@ fn apply_plugin_import(roots: &Roots, plugin: &str) -> ApplyOutcome {
     );
     if !removed && outcome.status == "failed" {
         return failed(format!(
-            "plugin-import-error: plugin '{plugin}' not found in plugins.enabled; fix the import or run `hermes plugins disable {plugin}`"
+            "plugin-import-error: plugin '{plugin}' not found in plugins.enabled; fix the import or run `lobotomy plugins disable {plugin}`"
         ));
     }
     outcome
@@ -720,7 +720,7 @@ fn has_yaml_field(text: &str, field: &str) -> bool {
 }
 
 fn apply_plugin_manifest(roots: &Roots, plugin: &str, fields: &[String]) -> ApplyOutcome {
-    let dir = roots.hermes_dir().join("plugins").join(plugin);
+    let dir = roots.lobotomy_dir().join("plugins").join(plugin);
     let yaml_path = dir.join("plugin.yaml");
     let manifest_path = dir.join("dashboard").join("manifest.json");
     let Ok(original) = fs::read_to_string(&yaml_path) else {
@@ -862,7 +862,7 @@ mod tests {
 
     fn roots_with_config(dir: &Path, config: &str) -> Roots {
         let roots = Roots::new(dir.join("home"), dir.join("data"));
-        fs::create_dir_all(roots.hermes_dir()).unwrap();
+        fs::create_dir_all(roots.lobotomy_dir()).unwrap();
         fs::write(roots.config_yaml(), config).unwrap();
         roots
     }
@@ -906,9 +906,7 @@ mod tests {
             "state-db-replaced"
         );
         assert_eq!(
-            detect(&entry("x", "GPT-Live: the ChatGPT sign-in is unavailable (AuthError)"))
-                .unwrap()
-                .id,
+            detect(&entry("x", "live: the sign-in is unavailable (AuthError)")).unwrap().id,
             "live-voice-auth"
         );
         assert_eq!(
@@ -1015,7 +1013,7 @@ mod tests {
     fn plugin_manifest_field_fastpath_comments_block_only_when_manifest_keeps_it() {
         let dir = tempdir().unwrap();
         let roots = Roots::new(dir.path().join("home"), dir.path().join("data"));
-        let pdir = roots.hermes_dir().join("plugins").join("demo");
+        let pdir = roots.lobotomy_dir().join("plugins").join("demo");
         fs::create_dir_all(pdir.join("dashboard")).unwrap();
         let yaml =
             "name: demo\nversion: 0.1.0\nauto:\n  triggers:\n    - error\nprovides_tools: []\n";
@@ -1031,7 +1029,7 @@ mod tests {
         );
         let fp = detect(&e).unwrap();
         assert_eq!(fp.id, "plugin-manifest-field");
-        assert!(fp.remedy.contains("~/.hermes/plugins/demo/plugin.yaml"));
+        assert!(fp.remedy.contains("~/.lobotomy/plugins/demo/plugin.yaml"));
         let out = apply(&e, &roots, false);
         assert_eq!(out.status, "fixed", "{out:?}");
         assert_eq!(out.verified, Some(true));
@@ -1045,7 +1043,7 @@ mod tests {
         let manifest = fs::read_to_string(pdir.join("dashboard").join("manifest.json")).unwrap();
         assert!(manifest.contains("\"auto\""));
         // A manifest without that field makes the remedy manual instead of editing.
-        let pdir2 = roots.hermes_dir().join("plugins").join("other");
+        let pdir2 = roots.lobotomy_dir().join("plugins").join("other");
         fs::create_dir_all(pdir2.join("dashboard")).unwrap();
         fs::write(pdir2.join("plugin.yaml"), "name: other\nauto:\n  triggers:\n    - x\n").unwrap();
         fs::write(pdir2.join("dashboard").join("manifest.json"), r#"{"name":"other"}"#).unwrap();

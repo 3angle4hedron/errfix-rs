@@ -32,7 +32,7 @@ def _logic() -> Any:
         return _LOGIC
     name = "errfix_plugin_logic"
     cached = sys.modules.get(name)
-    if cached is not None and getattr(cached, "_hermes_plugin_logic_loaded", False):
+    if cached is not None and getattr(cached, "_lobotomy_plugin_logic_loaded", False):
         _LOGIC = cached
         return _LOGIC
     sys.modules.pop(name, None)
@@ -46,7 +46,7 @@ def _logic() -> Any:
     except Exception:
         sys.modules.pop(name, None)
         raise
-    mod._hermes_plugin_logic_loaded = True
+    mod._lobotomy_plugin_logic_loaded = True
     _LOGIC = mod
     return mod
 

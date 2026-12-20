@@ -25,10 +25,10 @@ The request decides one error entry:
 then joins with single spaces and truncates to 200 chars (appending `…` when cut).
 
 `owning_repo` reads the logger from the signature (`logger: ` before the first `: ` after the
-third field), checks `hermes_plugins.<category>__<name>` and `plugin/<name>`, then the source
-(`stack-sync` -> lobotomy-stack, `doctor` -> hermes-powerkit, `android`/`desktop-log`/`config` ->
-Hermes-Agent-Rs), then the gateway logger roots, then the hyphen-run name table; anything else is
-`Lobotomy-Labs/Hermes-Agent-Rs`. Message text never decides the repo.
+third field), checks `lobotomy_plugins.<category>__<name>` and `plugin/<name>`, then the source
+(`stack-sync` -> lobotomy-stack, `doctor` -> powerkit, `android`/`desktop-log`/`config` ->
+agent-rs), then the gateway logger roots, then the hyphen-run name table; anything else is
+`Lobotomy-Labs/agent-rs`. Message text never decides the repo.
 
 Response, one line + LF:
 

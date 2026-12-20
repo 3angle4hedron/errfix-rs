@@ -35,29 +35,29 @@ impl Roots {
         Self { home: home.into(), data: data.into() }
     }
 
-    /// `~/.hermes`.
-    pub fn hermes_dir(&self) -> PathBuf {
-        self.home.join(".hermes")
+    /// `~/.lobotomy`.
+    pub fn lobotomy_dir(&self) -> PathBuf {
+        self.home.join(".lobotomy")
     }
 
-    /// `~/.hermes/logs`.
+    /// `~/.lobotomy/logs`.
     pub fn logs_dir(&self) -> PathBuf {
-        self.hermes_dir().join("logs")
+        self.lobotomy_dir().join("logs")
     }
 
-    /// `~/.hermes/logs/gateway.log`.
+    /// `~/.lobotomy/logs/gateway.log`.
     pub fn gateway_log(&self) -> PathBuf {
         self.logs_dir().join("gateway.log")
     }
 
-    /// `~/.hermes/logs/hermes-rs-desktop.log`.
+    /// `~/.lobotomy/logs/lobotomy-rs-desktop.log`.
     pub fn desktop_log(&self) -> PathBuf {
-        self.logs_dir().join("hermes-rs-desktop.log")
+        self.logs_dir().join("lobotomy-rs-desktop.log")
     }
 
-    /// `~/.hermes/config.yaml`.
+    /// `~/.lobotomy/config.yaml`.
     pub fn config_yaml(&self) -> PathBuf {
-        self.hermes_dir().join("config.yaml")
+        self.lobotomy_dir().join("config.yaml")
     }
 
     /// `~/.local/share/errfix/reports.json`.

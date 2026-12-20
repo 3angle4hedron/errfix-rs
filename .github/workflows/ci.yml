@@ -37,8 +37,8 @@ jobs:
         run: |
           export HOME="$(mktemp -d)"
           export ERRFIX_HOME="$HOME/.local/share/errfix"
-          mkdir -p "$HOME/.hermes/logs"
-          printf '2026-01-01 00:00:00,000 ERROR gateway.run: smoke failure 123\n' > "$HOME/.hermes/logs/gateway.log"
+          mkdir -p "$HOME/.lobotomy/logs"
+          printf '2026-01-01 00:00:00,000 ERROR gateway.run: smoke failure 123\n' > "$HOME/.lobotomy/logs/gateway.log"
           target/release/errfix scan --offline --json | grep '"title": "smoke failure 123"' >/dev/null
           id=$(target/release/errfix scan --offline --json | sed -n 's/.*"id": "\(e[0-9a-f]*\)".*/\1/p' | head -n 1)
           target/release/errfix report "$id" >/dev/null

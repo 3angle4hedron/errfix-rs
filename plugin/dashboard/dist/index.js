@@ -1,10 +1,10 @@
 /* errfix dashboard page (/errors): open errors, detail, Fix buttons, job status.
- * Plain IIFE using the Hermes web dashboard SDK (React + hooks). Calls the plugin's own
+ * Plain IIFE using the Lobotomy Labs web dashboard SDK (React + hooks). Calls the plugin's own
  * backend routes under /api/plugins/errfix; every number comes from the Rust `errfix` binary.
  */
 (function () {
-  var SDK = window.__HERMES_PLUGIN_SDK__;
-  if (!SDK || !window.__HERMES_PLUGINS__) return;
+  var SDK = window.__LOBOTOMY_PLUGIN_SDK__;
+  if (!SDK || !window.__LOBOTOMY_PLUGINS__) return;
   var React = SDK.React;
   var useState = SDK.hooks.useState;
   var useEffect = SDK.hooks.useEffect;
@@ -151,5 +151,5 @@
     );
   }
 
-  window.__HERMES_PLUGINS__.register("errfix", ErrFixPage);
+  window.__LOBOTOMY_PLUGINS__.register("errfix", ErrFixPage);
 })();
