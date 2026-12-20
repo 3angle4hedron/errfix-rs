@@ -4,14 +4,14 @@
 
 - Source-to-repo map (`src/repomap.rs`): `report-github` files each error against the repo that
   owns its logger, plugin or collector (gateway loggers -> `guild-gateway-fixes`, plugins by name,
-  `stack-sync` -> `hermes-stack`, `doctor` -> `hermes-powerkit`, default `Hermes-Agent-Rs`). The
+  `stack-sync` -> `lobotomy-stack`, `doctor` -> `hermes-powerkit`, default `Hermes-Agent-Rs`). The
   current directory's git remote no longer redirects reports.
 
 ## 0.2.0 — 2026-12-19
 
 - `errfix report-github <id>` (alias `github-report`): sanitized GitHub issue with labels
   `bug`, `errfix`, `auto-fix`, signature dedupe (comments on the matching open issue), repo
-  mapping (`plugin`/`config` -> `Hermes-cli-rs/Hermes-Agent-Rs`, default Hermes-Agent-Rs),
+  mapping (`plugin`/`config` -> `Lobotomy-Labs/Hermes-Agent-Rs`, default Hermes-Agent-Rs),
   `gh` keyring or `GITHUB_TOKEN` auth, and an offline outbox (`--offline`, `errfix outbox
   [--flush]`) when GitHub is unreachable.
 - OG plugin dashboard/desktop pages and Rust Hermes Report errors screen gained a

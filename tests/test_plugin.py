@@ -39,11 +39,11 @@ def _fake_binary(tmp: Path) -> Path:
         "if sys.argv[1:2] == ['scan']:\n"
         "    payload.update({'errors': [{'id': 'e000000000001', 'severity': 'error', 'source': 'gateway-log', 'occurrences': 2, 'title': 'demo failure', 'fastpath': 'unknown-config-key'}], 'sources': [{'name': 'gateway-log', 'ok': True, 'detail': 'read 3 line(s)'}], 'generated_at': 'now'})\n"
         "if sys.argv[1:2] == ['report']:\n"
-        "    payload.update({'id': sys.argv[2], 'severity': 'error', 'source': 'gateway-log', 'occurrences': 2, 'title': 'demo failure', 'signature': 'gateway-log:error:demo', 'detail': 'trace line', 'github_issue_url': 'https://github.com/Hermes-cli-rs/errfix-rs/issues/77', 'fastpath_detail': {'id': 'unknown-config-key', 'automatic': True, 'remedy': 'comment the key'}})\n"
+        "    payload.update({'id': sys.argv[2], 'severity': 'error', 'source': 'gateway-log', 'occurrences': 2, 'title': 'demo failure', 'signature': 'gateway-log:error:demo', 'detail': 'trace line', 'github_issue_url': 'https://github.com/Lobotomy-Labs/errfix-rs/issues/77', 'fastpath_detail': {'id': 'unknown-config-key', 'automatic': True, 'remedy': 'comment the key'}})\n"
         "if sys.argv[1:2] == ['report-github']:\n"
         "    __h = 'a' * 64\n"
         "    __dry = '--dry-run' in sys.argv\n"
-        "    payload.update({'action': 'dry-run' if __dry else 'created', 'repo': 'Hermes-cli-rs/errfix-rs', 'issue_url': '' if __dry else 'https://github.com/Hermes-cli-rs/errfix-rs/issues/77', 'issue_number': None if __dry else 77, 'signature_sha256': __h, 'title': 'errfix: demo failure', 'body': '<!-- errfix-signature: ' + __h + ' -->\\n## errfix error report\\n~/.hermes/config.yaml <email> <redacted> <user> <host>', 'dry_run': __dry, 'labels': ['bug', 'errfix', 'auto-fix'], 'labels_created': []})\n"
+        "    payload.update({'action': 'dry-run' if __dry else 'created', 'repo': 'Lobotomy-Labs/errfix-rs', 'issue_url': '' if __dry else 'https://github.com/Lobotomy-Labs/errfix-rs/issues/77', 'issue_number': None if __dry else 77, 'signature_sha256': __h, 'title': 'errfix: demo failure', 'body': '<!-- errfix-signature: ' + __h + ' -->\\n## errfix error report\\n~/.hermes/config.yaml <email> <redacted> <user> <host>', 'dry_run': __dry, 'labels': ['bug', 'errfix', 'auto-fix'], 'labels_created': []})\n"
         "if sys.argv[1:2] == ['fix'] and '--status' in sys.argv:\n"
         "    payload.update({'jobs': [{'id': 'j-1', 'status': 'fixed', 'kind': 'fastpath', 'fastpath': 'unknown-config-key', 'error_id': 'e000000000001', 'title': 'demo failure', 'reason': 'commented'}]})\n"
         "elif sys.argv[1:2] == ['fix']:\n"
@@ -126,13 +126,13 @@ class LogicTests(unittest.TestCase):
         self.assertIn("errfix-signature: " + "a" * 64, out)
         self.assertIn("~/.hermes/config.yaml <email> <redacted> <user> <host>", out)
         self.assertNotIn("/home/", out)
-        rep = self.logic.github("e000000000001", repo="Hermes-cli-rs/errfix-rs")
+        rep = self.logic.github("e000000000001", repo="Lobotomy-Labs/errfix-rs")
         self.assertEqual(
             rep["data"]["argv"],
-            ["report-github", "e000000000001", "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
+            ["report-github", "e000000000001", "--repo", "Lobotomy-Labs/errfix-rs", "--json"],
         )
         self.assertIn(
-            "created issue https://github.com/Hermes-cli-rs/errfix-rs/issues/77",
+            "created issue https://github.com/Lobotomy-Labs/errfix-rs/issues/77",
             self.logic.format_github(rep),
         )
         bad = self.logic.github("x; rm -rf /")
@@ -144,7 +144,7 @@ class LogicTests(unittest.TestCase):
             "ok": True,
             "data": {
                 "action": "commented",
-                "issue_url": "https://github.com/Hermes-cli-rs/errfix-rs/issues/42",
+                "issue_url": "https://github.com/Lobotomy-Labs/errfix-rs/issues/42",
                 "signature_sha256": "b" * 64,
                 "dry_run": False,
             },
@@ -157,7 +157,7 @@ class LogicTests(unittest.TestCase):
     def test_report_shows_github_issue_url(self):
         rep = self.logic.report("e000000000001")
         text = self.logic.format_report(rep)
-        self.assertIn("github: https://github.com/Hermes-cli-rs/errfix-rs/issues/77", text)
+        self.assertIn("github: https://github.com/Lobotomy-Labs/errfix-rs/issues/77", text)
 
     def test_missing_binary_returns_hint(self):
         self.logic.find_binary = lambda: None
@@ -217,11 +217,11 @@ class SlashCommandTests(unittest.TestCase):
         self.assertIn("invalid error id", out)
 
     def test_slash_github_dry_run_repo_and_id(self):
-        out = self.commands[0][2]("github e000000000001 --repo Hermes-cli-rs/errfix-rs --dry-run")
+        out = self.commands[0][2]("github e000000000001 --repo Lobotomy-Labs/errfix-rs --dry-run")
         self.assertIn("errfix-signature:", out)
         self.assertIn("dry-run", out)
         created = self.commands[0][2]("github e000000000001")
-        self.assertIn("created issue https://github.com/Hermes-cli-rs/errfix-rs/issues/77", created)
+        self.assertIn("created issue https://github.com/Lobotomy-Labs/errfix-rs/issues/77", created)
         missing = self.commands[0][2]("github")
         self.assertIn("github needs an error id", missing)
         bad = self.commands[0][2]("github --all")
@@ -291,7 +291,7 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(bad_id.status_code, 400)
         dry = self.client.post(
             "/api/plugins/errfix/github",
-            json={"id": "e000000000001", "repo": "Hermes-cli-rs/errfix-rs", "dry_run": True},
+            json={"id": "e000000000001", "repo": "Lobotomy-Labs/errfix-rs", "dry_run": True},
         )
         self.assertEqual(dry.status_code, 200, dry.text)
         self.assertEqual(dry.json()["action"], "dry-run")
@@ -300,7 +300,7 @@ class DashboardRouteTests(unittest.TestCase):
         self.assertEqual(created.status_code, 200, created.text)
         self.assertEqual(created.json()["action"], "created")
         self.assertEqual(
-            created.json()["issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/77"
+            created.json()["issue_url"], "https://github.com/Lobotomy-Labs/errfix-rs/issues/77"
         )
 
     def test_missing_binary_returns_503_with_hint(self):

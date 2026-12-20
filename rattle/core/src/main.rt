@@ -14,10 +14,10 @@ use std::process::ExitCode;
 
 const MAX_INPUT: usize = 1 << 20;
 
-const APP_REPO: &str = "Hermes-cli-rs/Hermes-Agent-Rs";
-const GATEWAY_REPO: &str = "Hermes-cli-rs/guild-gateway-fixes";
-const STACK_REPO: &str = "Hermes-cli-rs/hermes-stack";
-const POWERKIT_REPO: &str = "Hermes-cli-rs/hermes-powerkit";
+const APP_REPO: &str = "Lobotomy-Labs/Hermes-Agent-Rs";
+const GATEWAY_REPO: &str = "Lobotomy-Labs/guild-gateway-fixes";
+const STACK_REPO: &str = "Lobotomy-Labs/lobotomy-stack";
+const POWERKIT_REPO: &str = "Lobotomy-Labs/hermes-powerkit";
 
 const GATEWAY_LOGGER_ROOTS: [&str; 9] = [
     "gateway",
@@ -44,7 +44,7 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("littlebit", "littlebit-hermes-rs"),
     ("powerkit-android", "powerkit-android"),
     ("powerkit", "hermes-powerkit"),
-    ("stack-sync", "hermes-stack"),
+    ("stack-sync", "lobotomy-stack"),
     ("imgrid", "imgrid-rs"),
     ("token-spend", "token-spend-rs"),
     ("jarvis", "jarvis-vr-rs"),
@@ -436,7 +436,7 @@ fn table_repo(name: &str) -> Option<String> {
     let mut found: Option<String> = None;
     for pair in NAME_TABLE.iter() {
         if found.is_none() && has_run(&n, pair.0) {
-            let mut repo = String::from("Hermes-cli-rs/");
+            let mut repo = String::from("Lobotomy-Labs/");
             repo.push_str(pair.1);
             found = Some(repo);
         }

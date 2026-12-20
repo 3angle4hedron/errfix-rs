@@ -119,10 +119,10 @@ fn vectors_cover_every_outcome_and_refusal_code() {
         })
         .collect();
     for want in [
-        "Hermes-cli-rs/Hermes-Agent-Rs",
-        "Hermes-cli-rs/guild-gateway-fixes",
-        "Hermes-cli-rs/hermes-stack",
-        "Hermes-cli-rs/hermes-powerkit",
+        "Lobotomy-Labs/Hermes-Agent-Rs",
+        "Lobotomy-Labs/guild-gateway-fixes",
+        "Lobotomy-Labs/lobotomy-stack",
+        "Lobotomy-Labs/hermes-powerkit",
     ] {
         assert!(repos.contains(want), "no vector maps to {want}");
     }

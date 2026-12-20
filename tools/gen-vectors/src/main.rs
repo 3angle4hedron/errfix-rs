@@ -19,7 +19,7 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("littlebit", "littlebit-hermes-rs"),
     ("powerkit-android", "powerkit-android"),
     ("powerkit", "hermes-powerkit"),
-    ("stack-sync", "hermes-stack"),
+    ("stack-sync", "lobotomy-stack"),
     ("imgrid", "imgrid-rs"),
     ("token-spend", "token-spend-rs"),
     ("jarvis", "jarvis-vr-rs"),
@@ -86,7 +86,7 @@ fn main() {
             &format!("plugin {needle} failed"),
         );
         assert!(
-            expect.ends_with(&hex(&format!("Hermes-cli-rs/{repo}"))),
+            expect.ends_with(&hex(&format!("Lobotomy-Labs/{repo}"))),
             "plugin {needle} -> {repo}: {expect}"
         );
         let expect = add(
@@ -97,7 +97,7 @@ fn main() {
             "logger failure",
         );
         assert!(
-            expect.ends_with(&hex(&format!("Hermes-cli-rs/{repo}"))),
+            expect.ends_with(&hex(&format!("Lobotomy-Labs/{repo}"))),
             "logger {needle} -> {repo}: {expect}"
         );
     }

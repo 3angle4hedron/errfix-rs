@@ -7,11 +7,11 @@
 use crate::model::ErrorEntry;
 
 /// Owner of the Rust Hermes app and of every error nothing narrower claims.
-pub const APP_REPO: &str = "Hermes-cli-rs/Hermes-Agent-Rs";
+pub const APP_REPO: &str = "Lobotomy-Labs/Hermes-Agent-Rs";
 /// Private fix repo for the Python gateway tree (upstream checkout; its remote is not ours).
-pub const GATEWAY_REPO: &str = "Hermes-cli-rs/guild-gateway-fixes";
-const STACK_REPO: &str = "Hermes-cli-rs/hermes-stack";
-const POWERKIT_REPO: &str = "Hermes-cli-rs/hermes-powerkit";
+pub const GATEWAY_REPO: &str = "Lobotomy-Labs/guild-gateway-fixes";
+const STACK_REPO: &str = "Lobotomy-Labs/lobotomy-stack";
+const POWERKIT_REPO: &str = "Lobotomy-Labs/hermes-powerkit";
 
 /// Python logger roots that live in the gateway checkout.
 const GATEWAY_LOGGER_ROOTS: [&str; 9] = [
@@ -41,7 +41,7 @@ const NAME_TABLE: [(&str, &str); 34] = [
     ("littlebit", "littlebit-hermes-rs"),
     ("powerkit-android", "powerkit-android"),
     ("powerkit", "hermes-powerkit"),
-    ("stack-sync", "hermes-stack"),
+    ("stack-sync", "lobotomy-stack"),
     ("imgrid", "imgrid-rs"),
     ("token-spend", "token-spend-rs"),
     ("jarvis", "jarvis-vr-rs"),
@@ -80,7 +80,7 @@ fn table_repo(name: &str) -> Option<String> {
     NAME_TABLE
         .iter()
         .find(|(needle, _)| has_run(&name, needle))
-        .map(|(_, repo)| format!("Hermes-cli-rs/{repo}"))
+        .map(|(_, repo)| format!("Lobotomy-Labs/{repo}"))
 }
 
 /// Logger parsed from `source:severity:logger: message`.
@@ -173,9 +173,9 @@ mod tests {
 
     #[test]
     fn plugin_entries_map_by_plugin_name() {
-        assert_eq!(repo("plugin", "plugin:error:plugin/errfix: x"), "Hermes-cli-rs/errfix-rs");
-        assert_eq!(repo("plugin", "plugin:error:plugin/lobby: x"), "Hermes-cli-rs/lobby-hub-rs");
-        assert_eq!(repo("plugin", "plugin:error:plugin/nedo: x"), "Hermes-cli-rs/nedo-strix-rs");
+        assert_eq!(repo("plugin", "plugin:error:plugin/errfix: x"), "Lobotomy-Labs/errfix-rs");
+        assert_eq!(repo("plugin", "plugin:error:plugin/lobby: x"), "Lobotomy-Labs/lobby-hub-rs");
+        assert_eq!(repo("plugin", "plugin:error:plugin/nedo: x"), "Lobotomy-Labs/nedo-strix-rs");
         assert_eq!(repo("plugin", "plugin:error:plugin/hermes-crm: x"), APP_REPO);
     }
 
@@ -186,7 +186,7 @@ mod tests {
                 "gateway-log",
                 "gateway-log:warning:hermes_plugins.autonomous_ai_agents__lobby: x"
             ),
-            "Hermes-cli-rs/lobby-hub-rs"
+            "Lobotomy-Labs/lobby-hub-rs"
         );
         assert_eq!(
             repo(
@@ -208,8 +208,8 @@ mod tests {
 
     #[test]
     fn multiplayer_wins_over_lobby_and_needles_need_whole_runs() {
-        assert_eq!(table_repo("lobby_multiplayer").unwrap(), "Hermes-cli-rs/lobby-multiplayer-rs");
-        assert_eq!(table_repo("lobby-cli").unwrap(), "Hermes-cli-rs/lobby-hub-rs");
+        assert_eq!(table_repo("lobby_multiplayer").unwrap(), "Lobotomy-Labs/lobby-multiplayer-rs");
+        assert_eq!(table_repo("lobby-cli").unwrap(), "Lobotomy-Labs/lobby-hub-rs");
         assert_eq!(table_repo("nedoc"), None);
         assert_eq!(table_repo("unrelated"), None);
     }
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn every_mapped_repo_is_a_valid_slug() {
         for (_, r) in NAME_TABLE {
-            crate::github::validate_repo(&format!("Hermes-cli-rs/{r}")).unwrap();
+            crate::github::validate_repo(&format!("Lobotomy-Labs/{r}")).unwrap();
         }
         for r in [APP_REPO, GATEWAY_REPO, STACK_REPO, POWERKIT_REPO] {
             crate::github::validate_repo(r).unwrap();

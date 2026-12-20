@@ -17,7 +17,7 @@
     "`hermes plugins list --json` (failed/error plugin entries)",
     "GET /api/config/issues on the local dashboard (default http://127.0.0.1:9120)",
     "`hermes-powerkit doctor` failure lines",
-    "`stack-sync check` in the hermes-stack checkout",
+    "`stack-sync check` in the lobotomy-stack checkout",
     "optional `adb logcat -d -t 300` when ERRFIX_ANDROID_LOGCAT=1",
     "~/.hermes/config.yaml (for fast-path edits)"
   ],
@@ -40,5 +40,5 @@
     "hermes-tui-rs (/errors)"
   ],
   "license": "MIT OR Apache-2.0",
-  "repo": "https://github.com/Hermes-cli-rs/errfix-rs"
+  "repo": "https://github.com/Lobotomy-Labs/errfix-rs"
 }

@@ -844,9 +844,9 @@ fn collect_doctor() -> Result<(Vec<RawError>, String), String> {
 fn collect_stack_sync(roots: &Roots) -> Result<(Vec<RawError>, String), String> {
     let root = std::env::var("HERMES_STACK_ROOT")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| roots.home.join("projects").join("hermes-stack"));
+        .unwrap_or_else(|_| roots.home.join("projects").join("lobotomy-stack"));
     if !root.join("stack.json").is_file() {
-        return Err(format!("skipped: no hermes-stack checkout at {}", root.display()));
+        return Err(format!("skipped: no lobotomy-stack checkout at {}", root.display()));
     }
     let out = run_cmd_in("stack-sync", &["check"], 30, &root)?;
     if out.status.success() {

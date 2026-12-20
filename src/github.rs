@@ -24,7 +24,7 @@ pub const LABELS: [(&str, &str, &str); 3] = [
 ];
 
 /// Default repository when no flag, env variable, config or git remote names one.
-pub const DEFAULT_REPO: &str = "Hermes-cli-rs/Hermes-Agent-Rs";
+pub const DEFAULT_REPO: &str = "Lobotomy-Labs/Hermes-Agent-Rs";
 
 /// Identities to scrub from text: the local username and hostname.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1153,7 +1153,7 @@ mod tests {
         let out = publish(
             &e,
             &GithubOptions {
-                repo: Some("Hermes-cli-rs/errfix-rs".into()),
+                repo: Some("Lobotomy-Labs/errfix-rs".into()),
                 dry_run: true,
                 offline: false,
             },
@@ -1170,19 +1170,19 @@ mod tests {
 
     #[test]
     fn repo_validation_and_remote_parsing() {
-        assert!(validate_repo("Hermes-cli-rs/errfix-rs").is_ok());
+        assert!(validate_repo("Lobotomy-Labs/errfix-rs").is_ok());
         assert!(validate_repo("nope").is_err());
         assert!(validate_repo("../evil").is_err());
         assert!(validate_repo("owner/name; rm -rf /").is_err());
         assert_eq!(
-            parse_github_remote("git@github.com:Hermes-cli-rs/errfix-rs.git").as_deref(),
-            Some("Hermes-cli-rs/errfix-rs")
+            parse_github_remote("git@github.com:Lobotomy-Labs/errfix-rs.git").as_deref(),
+            Some("Lobotomy-Labs/errfix-rs")
         );
         assert_eq!(
-            parse_github_remote("https://github.com/Hermes-cli-rs/errfix-rs").as_deref(),
-            Some("Hermes-cli-rs/errfix-rs")
+            parse_github_remote("https://github.com/Lobotomy-Labs/errfix-rs").as_deref(),
+            Some("Lobotomy-Labs/errfix-rs")
         );
-        assert_eq!(DEFAULT_REPO, "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(DEFAULT_REPO, "Lobotomy-Labs/Hermes-Agent-Rs");
     }
 
     #[test]
@@ -1198,12 +1198,12 @@ mod tests {
             publish(&e, &GithubOptions { repo: None, dry_run: false, offline: true }, &roots, &ctx)
                 .unwrap();
         assert_eq!(out.action, "queued");
-        assert_eq!(out.repo, "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(out.repo, "Lobotomy-Labs/Hermes-Agent-Rs");
         let path = out.outbox_path.clone().unwrap();
         assert!(std::path::Path::new(&path).is_file(), "{path}");
         let value: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(value["repo"], "Hermes-cli-rs/Hermes-Agent-Rs");
+        assert_eq!(value["repo"], "Lobotomy-Labs/Hermes-Agent-Rs");
         assert_eq!(value["labels"], serde_json::json!(["bug", "errfix", "auto-fix"]));
         assert!(value["body"].as_str().unwrap().contains("errfix-signature:"));
         assert!(!value["body"].as_str().unwrap().contains("/home/alice"));
@@ -1217,17 +1217,17 @@ mod tests {
         let gateway = entry();
         assert_eq!(
             resolve_repo_for(&gateway, None, &roots).unwrap(),
-            "Hermes-cli-rs/guild-gateway-fixes"
+            "Lobotomy-Labs/guild-gateway-fixes"
         );
         let mut lobby = entry();
         lobby.source = "plugin".into();
         lobby.signature =
             make_signature("plugin", Severity::Error, "plugin/lobby", "failed to load");
-        assert_eq!(resolve_repo_for(&lobby, None, &roots).unwrap(), "Hermes-cli-rs/lobby-hub-rs");
+        assert_eq!(resolve_repo_for(&lobby, None, &roots).unwrap(), "Lobotomy-Labs/lobby-hub-rs");
         // An explicit --repo still wins; a bad one is refused, not silently remapped.
         assert_eq!(
-            resolve_repo_for(&lobby, Some("Hermes-cli-rs/errfix-rs"), &roots).unwrap(),
-            "Hermes-cli-rs/errfix-rs"
+            resolve_repo_for(&lobby, Some("Lobotomy-Labs/errfix-rs"), &roots).unwrap(),
+            "Lobotomy-Labs/errfix-rs"
         );
         assert!(resolve_repo_for(&lobby, Some("nope"), &roots).is_err());
     }
@@ -1239,9 +1239,9 @@ mod tests {
         std::fs::create_dir_all(&roots.data).unwrap();
         std::fs::write(
             roots.data.join("config.json"),
-            r#"{"github_repo":"Hermes-cli-rs/errfix-rs"}"#,
+            r#"{"github_repo":"Lobotomy-Labs/errfix-rs"}"#,
         )
         .unwrap();
-        assert_eq!(resolve_repo_for(&entry(), None, &roots).unwrap(), "Hermes-cli-rs/errfix-rs");
+        assert_eq!(resolve_repo_for(&entry(), None, &roots).unwrap(), "Lobotomy-Labs/errfix-rs");
     }
 }

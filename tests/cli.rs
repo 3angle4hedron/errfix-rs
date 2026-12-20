@@ -280,10 +280,10 @@ case "$*" in
       if [ "$prev" = "--body-file" ]; then cp "$a" "$FAKE_GH_LOG.body"; fi
       prev="$a"
     done
-    printf 'https://github.com/Hermes-cli-rs/errfix-rs/issues/77\n'
+    printf 'https://github.com/Lobotomy-Labs/errfix-rs/issues/77\n'
     ;;
   *"issue comment"*)
-    printf 'https://github.com/Hermes-cli-rs/errfix-rs/issues/42\n'
+    printf 'https://github.com/Lobotomy-Labs/errfix-rs/issues/42\n'
     ;;
   *)
     ;;
@@ -344,12 +344,12 @@ fn github_report_dry_run_sanitizes_and_writes_nothing() {
         &gh_bin,
         &log,
         &["github-report", &id, "--dry-run", "--json"],
-        &[("ERRFIX_GITHUB_REPO", "Hermes-cli-rs/errfix-rs")],
+        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/errfix-rs")],
     );
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let g: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(g["action"], "dry-run");
-    assert_eq!(g["repo"], "Hermes-cli-rs/errfix-rs");
+    assert_eq!(g["repo"], "Lobotomy-Labs/errfix-rs");
     assert_eq!(g["dry_run"], true);
     let body = g["body"].as_str().unwrap();
     let sig_hash = g["signature_sha256"].as_str().unwrap();
@@ -384,25 +384,25 @@ fn github_report_creates_issue_then_comments_on_same_signature() {
         &s,
         &gh_bin,
         &log,
-        &["github-report", &id, "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
+        &["github-report", &id, "--repo", "Lobotomy-Labs/errfix-rs", "--json"],
         &[],
     );
     assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
     let c: Value = serde_json::from_slice(&created.stdout).unwrap();
     assert_eq!(c["action"], "created");
-    assert_eq!(c["issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/77");
+    assert_eq!(c["issue_url"], "https://github.com/Lobotomy-Labs/errfix-rs/issues/77");
     assert_eq!(c["issue_number"], 77);
     assert_eq!(c["labels"], serde_json::json!(["bug", "errfix", "auto-fix"]));
 
     let log_text = fs::read_to_string(&log).unwrap();
     assert!(
-        log_text.contains("issue list -R Hermes-cli-rs/errfix-rs --state open --label errfix"),
+        log_text.contains("issue list -R Lobotomy-Labs/errfix-rs --state open --label errfix"),
         "{log_text}"
     );
-    assert!(log_text.contains("label create bug -R Hermes-cli-rs/errfix-rs"), "{log_text}");
-    assert!(log_text.contains("label create errfix -R Hermes-cli-rs/errfix-rs"), "{log_text}");
-    assert!(log_text.contains("label create auto-fix -R Hermes-cli-rs/errfix-rs"), "{log_text}");
-    assert!(log_text.contains("issue create -R Hermes-cli-rs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("label create bug -R Lobotomy-Labs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("label create errfix -R Lobotomy-Labs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("label create auto-fix -R Lobotomy-Labs/errfix-rs"), "{log_text}");
+    assert!(log_text.contains("issue create -R Lobotomy-Labs/errfix-rs"), "{log_text}");
     let body_file = fs::read_to_string(s.dir.path().join("gh.log.body")).unwrap();
     assert!(body_file.contains(&c["signature_sha256"].as_str().unwrap().to_string()));
     assert!(!body_file.contains("/home/alice"));
@@ -410,22 +410,22 @@ fn github_report_creates_issue_then_comments_on_same_signature() {
     // Store now carries github_issue_url in report JSON and text.
     let rep = run_gh_cmd(&s, &gh_bin, &log, &["report", &id, "--json"], &[]);
     let rv: Value = serde_json::from_slice(&rep.stdout).unwrap();
-    assert_eq!(rv["github_issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/77");
+    assert_eq!(rv["github_issue_url"], "https://github.com/Lobotomy-Labs/errfix-rs/issues/77");
     let rep_text = run_gh_cmd(&s, &gh_bin, &log, &["report", &id], &[]);
     assert!(String::from_utf8_lossy(&rep_text.stdout)
-        .contains("github:     https://github.com/Hermes-cli-rs/errfix-rs/issues/77"));
+        .contains("github:     https://github.com/Lobotomy-Labs/errfix-rs/issues/77"));
 
     // Second report with the same signature finds the open issue and comments.
     let sig = c["signature_sha256"].as_str().unwrap();
     let existing = format!(
-        "[{{\"number\":42,\"url\":\"https://github.com/Hermes-cli-rs/errfix-rs/issues/42\",\"body\":\"<!-- errfix-signature: {sig} -->\\nold report\"}}]"
+        "[{{\"number\":42,\"url\":\"https://github.com/Lobotomy-Labs/errfix-rs/issues/42\",\"body\":\"<!-- errfix-signature: {sig} -->\\nold report\"}}]"
     );
     fs::write(&log, "").unwrap();
     let commented = run_gh_cmd(
         &s,
         &gh_bin,
         &log,
-        &["github-report", &id, "--repo", "Hermes-cli-rs/errfix-rs", "--json"],
+        &["github-report", &id, "--repo", "Lobotomy-Labs/errfix-rs", "--json"],
         &[
             ("FAKE_GH_ISSUE_LIST", &existing),
             (
@@ -437,9 +437,9 @@ fn github_report_creates_issue_then_comments_on_same_signature() {
     assert!(commented.status.success(), "{}", String::from_utf8_lossy(&commented.stderr));
     let cm: Value = serde_json::from_slice(&commented.stdout).unwrap();
     assert_eq!(cm["action"], "commented");
-    assert_eq!(cm["issue_url"], "https://github.com/Hermes-cli-rs/errfix-rs/issues/42");
+    assert_eq!(cm["issue_url"], "https://github.com/Lobotomy-Labs/errfix-rs/issues/42");
     let log2 = fs::read_to_string(&log).unwrap();
-    assert!(log2.contains("issue comment 42 -R Hermes-cli-rs/errfix-rs --body"), "{log2}");
+    assert!(log2.contains("issue comment 42 -R Lobotomy-Labs/errfix-rs --body"), "{log2}");
     assert!(log2.contains("errfix-signature:"), "{log2}");
     assert!(!log2.contains("issue create"), "{log2}");
     assert!(!log2.contains("label create"), "{log2}");
@@ -459,7 +459,7 @@ fn report_github_defaults_repo_queues_offline_and_keeps_alias() {
         &gh_bin,
         &log,
         &["report-github", &id, "--offline", "--json"],
-        &[("ERRFIX_GITHUB_REPO", "Hermes-cli-rs/Hermes-Agent-Rs")],
+        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/Hermes-Agent-Rs")],
     );
     assert!(q.status.success(), "{}", String::from_utf8_lossy(&q.stderr));
     let qv: Value = serde_json::from_slice(&q.stdout).unwrap();
@@ -484,7 +484,7 @@ fn report_github_defaults_repo_queues_offline_and_keeps_alias() {
         &gh_bin,
         &log,
         &["github-report", &id, "--dry-run", "--json"],
-        &[("ERRFIX_GITHUB_REPO", "Hermes-cli-rs/Hermes-Agent-Rs")],
+        &[("ERRFIX_GITHUB_REPO", "Lobotomy-Labs/Hermes-Agent-Rs")],
     );
     assert!(alias.status.success(), "{}", String::from_utf8_lossy(&alias.stderr));
     let av: Value = serde_json::from_slice(&alias.stdout).unwrap();

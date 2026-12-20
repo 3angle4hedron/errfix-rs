@@ -51,7 +51,7 @@ routes `GET /api/plugins/errfix/errors`, `POST /api/plugins/errfix/fix`,
 → placeholders) and calls `gh` (keyring login or `GITHUB_TOKEN`). Labels `bug`, `errfix`,
 `auto-fix`; dedupes by `<!-- errfix-signature: sha256 -->` and comments on the matching open
 issue. Repo: `--repo` > `ERRFIX_GITHUB_REPO` > config > `Hermes-Agent-Rs` for `plugin`/`config`
-errors > git `origin` > `Hermes-cli-rs/Hermes-Agent-Rs`. `--offline` / network failure queues to
+errors > git `origin` > `Lobotomy-Labs/Hermes-Agent-Rs`. `--offline` / network failure queues to
 `~/.local/share/errfix/outbox/<sha>.json` (`action: queued`); `errfix outbox --flush` sends when
 online.
 

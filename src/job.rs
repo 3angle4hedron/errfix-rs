@@ -202,7 +202,7 @@ Work only on this host, in the user's Hermes areas. Never touch secrets.
 ## Rules
 1. **Diagnose first.** Read the files named in the detail; confirm the cause before editing anything.
 2. **Minimal fix only.** Edit files under `~/.hermes` (config.yaml, plugins, scripts, hooks) or the
-   relevant Hermes stack part under `~/projects` only when the error comes from that part. Never
+   relevant Lobotomy stack part under `~/projects` only when the error comes from that part. Never
    delete user data; move anything replaced to `~/.hermes/attic/` instead.
 3. **Never read, print or copy secrets.** Do not open or modify `~/.hermes/.env`, `auth.json`,
    credential stores or api keys, and do not paste tokens into logs, prompts or files. If a secret
