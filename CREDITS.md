@@ -1,10 +1,12 @@
 # Credits
 
-- Built as a companion part of the Lobotomy stack; Hermes Agent and the Hermes plugin manifest
-  conventions are separate upstream projects.
-- Log-format knowledge (Python logging blocks, systemd journal prefixes, tracing lines, Rust
-  panic blocks) follows the formats emitted by Hermes Agent and Rust `tracing`/std panic hooks.
-- The plugin shape (thin Python wrapper around a Rust binary, FastAPI `plugin_api.py`, manifest
-  auto block) mirrors the conventions of the other Lobotomy stack parts (e.g. token-spend-rs,
-  hermes-port-rs) by the same stack authors.
-- Licensing: MIT OR Apache-2.0.
+This project builds upon the following upstream projects:
+- [chrono](https://crates.io/crates/chrono) – thanks for the great crate
+- [clap](https://crates.io/crates/clap) – thanks for the great crate
+- [serde](https://crates.io/crates/serde) – thanks for the great crate
+- [serde_json](https://crates.io/crates/serde_json) – thanks for the great crate
+- [sha2](https://crates.io/crates/sha2) – thanks for the great crate
+
+License: MIT OR Apache-2.0
+
+Built by Lobotomy Labs
