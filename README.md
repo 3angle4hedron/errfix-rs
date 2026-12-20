@@ -208,6 +208,17 @@ reconcile + re-check, dead runner, plugin slash/route logic with a fake binary.
 See [SECURITY.md](SECURITY.md). Secrets are redacted before prompts/logs; fast-path edits are
 backed up and verified; ids are validated; subprocess calls use fixed argv (no shell).
 
+## Rattle core
+
+The pure decisions live in a Rattle core (`rattle/core/src/main.rt`, Rust dialect, `--unproved`) with a Rust twin,
+golden vectors and a differential sweep; `rattle/check.sh` builds the core and runs the vectors and
+the sweep against the twin. See [rattle/README.md](rattle/README.md).
+
+```sh
+bash rattle/build.sh
+bash rattle/check.sh
+```
+
 ## License
 
 MIT OR Apache-2.0 — see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE).
