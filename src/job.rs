@@ -645,11 +645,14 @@ pub fn version_line() -> String {
 mod tests {
     use super::*;
     use crate::model::{dedupe, RawError, Severity};
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::sync::Mutex;
     use tempfile::tempdir;
 
     /// `ERRFIX_RUNNER` is process-global; serialize the tests that set it.
+    #[cfg(unix)]
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn entry(id_src: &str, source: &str, msg: &str) -> ErrorEntry {
@@ -791,6 +794,7 @@ mod tests {
         assert!(roots.reports_file().exists());
     }
 
+    #[cfg(unix)]
     fn fake_runner(dir: &Path, body: &str) -> std::path::PathBuf {
         let path = dir.join("fake-runner.sh");
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -800,6 +804,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     #[test]
     fn agent_job_spawns_reconciles_and_resolves_after_recheck() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -863,6 +868,7 @@ mod tests {
         std::env::remove_var("ERRFIX_RUNNER");
     }
 
+    #[cfg(unix)]
     #[test]
     fn agent_result_fixed_but_error_still_present_is_failed() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -912,6 +918,7 @@ mod tests {
         std::env::remove_var("ERRFIX_RUNNER");
     }
 
+    #[cfg(unix)]
     #[test]
     fn dead_runner_without_result_fails() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());

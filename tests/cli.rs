@@ -4,14 +4,18 @@
 
 use serde_json::Value;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use tempfile::tempdir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_errfix");
 
 struct Scratch {
+    #[cfg_attr(not(unix), allow(dead_code))]
     dir: tempfile::TempDir,
     home: PathBuf,
     data: PathBuf,
@@ -40,6 +44,7 @@ impl Scratch {
         fs::write(self.home.join(".lobotomy/logs/gateway.log"), text).unwrap();
     }
 
+    #[cfg(unix)]
     fn gateway_log_path(&self) -> PathBuf {
         self.home.join(".lobotomy/logs/gateway.log")
     }
@@ -163,6 +168,7 @@ fn fastpath_dashboard_fix_through_cli() {
     assert_eq!(jobs["jobs"][0]["verified"], true);
 }
 
+#[cfg(unix)]
 #[test]
 fn agent_fix_through_cli_with_runner_shim() {
     let s = Scratch::new();
@@ -258,6 +264,7 @@ fn fastpaths_catalog_json_and_offline_skips_commands() {
     assert!(v["errors"].as_array().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 fn fake_gh(dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -298,6 +305,7 @@ exit 0
     bin
 }
 
+#[cfg(unix)]
 fn scratch_with_gh() -> (Scratch, PathBuf, PathBuf) {
     let s = Scratch::new();
     let gh_bin = fake_gh(s.dir.path());
@@ -306,6 +314,7 @@ fn scratch_with_gh() -> (Scratch, PathBuf, PathBuf) {
     (s, gh_bin, log)
 }
 
+#[cfg(unix)]
 fn run_gh_cmd(
     s: &Scratch,
     gh_bin: &Path,
@@ -327,10 +336,12 @@ fn run_gh_cmd(
     cmd.output().unwrap()
 }
 
+#[cfg(unix)]
 const PRIVATE_LOG: &str = "\
 2026-12-18 04:30:21,029 ERROR gateway.run: cannot read /home/alice/.lobotomy/config.yaml for alice on workstation (mail alice@example.com, token=ghp_abcdefghijklmnopqrstuvwxyz0123456789, temp /tmp/secret-scratch)
 ";
 
+#[cfg(unix)]
 #[test]
 fn github_report_dry_run_sanitizes_and_writes_nothing() {
     let (s, gh_bin, log) = scratch_with_gh();
@@ -372,6 +383,7 @@ fn github_report_dry_run_sanitizes_and_writes_nothing() {
     assert!(rv.get("github_issue_url").is_none(), "{rv}");
 }
 
+#[cfg(unix)]
 #[test]
 fn github_report_creates_issue_then_comments_on_same_signature() {
     let (s, gh_bin, log) = scratch_with_gh();
@@ -445,6 +457,7 @@ fn github_report_creates_issue_then_comments_on_same_signature() {
     assert!(!log2.contains("label create"), "{log2}");
 }
 
+#[cfg(unix)]
 #[test]
 fn report_github_defaults_repo_queues_offline_and_keeps_alias() {
     let (s, gh_bin, log) = scratch_with_gh();
